@@ -6,17 +6,17 @@
 
 ```bash
 # 1. 安装依赖
-npm install
+pnpm install
 
 # 2. 配置环境变量（可选，不配置也可先体验完整链路，或直接在页面右上角弹窗配置 Key）
 cp .env.example .env.local
 # 在 .env.local 中填入 LLM_API_KEY、LLM_BASE_URL、LLM_MODEL
 
 # 3. 运行核心引擎单元测试（校验 / 世界书 / 状态流转）
-npm test
+pnpm test
 
 # 4. 启动开发服务器（首次访问会自动建表并初始化 v1 / v2 / v3 演示数据）
-npm run dev
+pnpm dev
 ```
 
 打开浏览器访问 `http://localhost:3000`（支持手机端全屏沉浸试玩 + 抽屉查看世界书上下文，也支持桌面端同屏对照 375px 手机框与上下文检验器）。
