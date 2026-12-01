@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, ensureDbReady } from "@/db";
+import { db, ensureDbReady, withDbWrite } from "@/db";
 import { playSessions, sessionMessages, workVersions } from "@/db/schema";
+import { getInitialWorkState } from "@/lib/engine/runtime";
 import { type WorkDocument } from "@/lib/schema/work";
 import { createId } from "@/lib/utils";
 
 export async function POST(req: Request) {
   await ensureDbReady();
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   const versionId = typeof body.versionId === "string" ? body.versionId : "";
 
   if (!versionId) {
@@ -26,14 +27,16 @@ export async function POST(req: Request) {
 
   const doc = JSON.parse(version.documentJson) as WorkDocument;
   const sessionId = createId("sess");
-  const now = new Date().toISOString();
+  const startedAt = Date.now();
+  const now = new Date(startedAt).toISOString();
+  const state = getInitialWorkState(doc);
 
-  await db.insert(playSessions).values({
+  const insertSession = db.insert(playSessions).values({
     id: sessionId,
     workId: version.workId,
     versionId: version.id,
     currentPageId: doc.opening.initialPageId,
-    stateJson: JSON.stringify(doc.opening.initialState),
+    stateJson: JSON.stringify(state),
     createdAt: now,
     updatedAt: now,
   });
@@ -45,11 +48,13 @@ export async function POST(req: Request) {
     content: m.content,
     pageId: doc.opening.initialPageId,
     timestampLabel: m.timestampLabel,
-    createdAt: new Date(Date.now() + idx * 10).toISOString(),
+    createdAt: new Date(startedAt - doc.opening.messages.length + idx).toISOString(),
   }));
 
   if (initialMessages.length > 0) {
-    await db.insert(sessionMessages).values(initialMessages);
+    await withDbWrite(() => db.batch([insertSession, db.insert(sessionMessages).values(initialMessages)]));
+  } else {
+    await withDbWrite(() => insertSession);
   }
 
   return NextResponse.json(
@@ -59,7 +64,7 @@ export async function POST(req: Request) {
         workId: version.workId,
         versionId: version.id,
         currentPageId: doc.opening.initialPageId,
-        state: doc.opening.initialState,
+        state,
         createdAt: now,
         updatedAt: now,
       },

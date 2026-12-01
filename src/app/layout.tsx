@@ -3,7 +3,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "SceneDraft · Agentic 互动作品编辑器",
-  description: "面向 AI 互动叙事作品的全栈 Agentic 编辑器、结构化校验引擎与移动端玩家运行时",
+  description: "面向 AI 互动叙事作品的结构化 Agentic 编辑器与移动端玩家运行时",
 };
 
 export default function RootLayout({
@@ -12,8 +12,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN" className="dark">
-      <body className="min-h-screen bg-[#0a0b10] text-zinc-100 antialiased selection:bg-violet-500/30 selection:text-violet-100">
+    <html lang="zh-CN">
+      <body className="min-h-screen bg-[#f9f8f5] text-[#171614] antialiased selection:bg-[#c2410c]/15 selection:text-[#171614]">
         {children}
       </body>
     </html>

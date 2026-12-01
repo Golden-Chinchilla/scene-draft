@@ -1,12 +1,45 @@
 @import "tailwindcss";
 
+:root {
+  --bg-canvas: #f9f8f5;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f2f0eb;
+  --border-hairline: #e5e2da;
+  --border-strong: #d1cdc3;
+  --ink-primary: #171614;
+  --ink-secondary: #5c5952;
+  --ink-muted: #8c887e;
+  --accent: #c2410c;
+  --accent-hover: #9a3412;
+  --accent-subtle: #fff3ed;
+}
+
 @layer base {
   * {
-    border-color: rgb(39 39 42 / 0.8);
+    border-color: var(--border-hairline);
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family:
+      Inter,
+      -apple-system,
+      BlinkMacSystemFont,
+      "PingFang SC",
+      "Hiragino Sans GB",
+      "Microsoft YaHei",
+      sans-serif;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Subtle custom scrollbars for studio panes */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -15,9 +48,9 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.35);
+  background: rgba(140, 136, 126, 0.3);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.55);
+  background: rgba(92, 89, 82, 0.5);
 }

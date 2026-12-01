@@ -289,8 +289,24 @@ export function validateAndPreviewPatch(params: {
     }
   }
 
-  // 3. Schema validation on resulting document
-  const parsed = WorkDocumentSchema.safeParse(next);
+  const documentValidation = validateWorkDocument(next);
+  issues.push(...documentValidation.issues);
+
+  return {
+    valid: issues.length === 0,
+    issues,
+    diffs,
+    reusedActions: Array.from(reusedActions),
+    previewDocument: issues.length === 0 ? documentValidation.document : undefined,
+  };
+}
+
+export function validateWorkDocument(input: unknown): {
+  document?: WorkDocument;
+  issues: ValidationIssue[];
+} {
+  const issues: ValidationIssue[] = [];
+  const parsed = WorkDocumentSchema.safeParse(input);
   if (!parsed.success) {
     for (const err of parsed.error.issues) {
       issues.push({
@@ -300,11 +316,20 @@ export function validateAndPreviewPatch(params: {
         recoveryHint: "检查字段类型或必填项，重新生成合法的结构化提案。",
       });
     }
+    return { issues };
   }
 
-  // 4. Semantic & referential integrity checks
+  const next = parsed.data;
   const pageIds = new Set(next.pages.map((p) => p.id));
   const actionIds = new Set(Object.keys(next.actions));
+  if (pageIds.size !== next.pages.length) {
+    issues.push({
+      code: "SCHEMA_INVALID",
+      path: "pages",
+      message: "页面 ID 必须唯一。",
+      recoveryHint: "为重复的页面配置不同的 ID，并检查对应引用。",
+    });
+  }
 
   if (!pageIds.has(next.opening.initialPageId)) {
     issues.push({
@@ -317,6 +342,14 @@ export function validateAndPreviewPatch(params: {
 
   // Check action navigate targets
   for (const [actionId, action] of Object.entries(next.actions)) {
+    if (action.id !== actionId) {
+      issues.push({
+        code: "SCHEMA_INVALID",
+        path: `actions.${actionId}.id`,
+        message: `动作 ID 必须与动作键「${actionId}」一致。`,
+        recoveryHint: "保留原动作 ID，以便页面继续引用该动作。",
+      });
+    }
     for (const effect of action.effects) {
       if (effect.type === "navigate" && !pageIds.has(effect.targetPageId)) {
         issues.push({
@@ -358,6 +391,14 @@ export function validateAndPreviewPatch(params: {
 
   // Check lorebook triggers
   for (const entry of next.lorebook) {
+    if (entry.trigger.mode === "state_match" && !entry.trigger.stateCondition) {
+      issues.push({
+        code: "INVALID_LOREBOOK_TRIGGER",
+        path: `lorebook.${entry.id}.trigger.stateCondition`,
+        message: `世界书条目「${entry.title}」缺少状态触发条件。`,
+        recoveryHint: "添加状态条件，或选择其他触发模式。",
+      });
+    }
     if (
       (entry.trigger.mode === "keywords_any" || entry.trigger.mode === "keywords_all") &&
       entry.trigger.keywords.filter((k) => k.trim().length > 0).length === 0
@@ -371,11 +412,5 @@ export function validateAndPreviewPatch(params: {
     }
   }
 
-  return {
-    valid: issues.length === 0,
-    issues,
-    diffs,
-    reusedActions: Array.from(reusedActions),
-    previewDocument: issues.length === 0 ? next : undefined,
-  };
+  return { document: issues.length === 0 ? next : undefined, issues };
 }

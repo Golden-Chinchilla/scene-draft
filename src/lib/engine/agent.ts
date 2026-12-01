@@ -91,19 +91,23 @@ function buildSimulatedFailureProposal(
 function buildDeterministicFallbackProposal(
   doc: WorkDocument,
   instruction: string
-): AgentProposalPayload {
+): AgentProposalPayload | null {
   const text = instruction.toLowerCase();
 
+  if (text.startsWith("演示草稿版本冲突")) {
+    return buildSimulatedFailureProposal(doc, "stale_draft");
+  }
+
   // Case 1: Local adjustment — move "放下夜宵" from button to table hotspot reusing existing action
-  if (
-    (text.includes("热区") || text.includes("桌面") || text.includes("茶几") || text.includes("移到")) &&
-    doc.pages.some((p) => p.layout === "interactive_scene")
-  ) {
-    const livingRoom = doc.pages.find((p) => p.layout === "interactive_scene")!;
-    const existingSnackActionId =
-      Object.keys(doc.actions).find((id) => id.includes("snack")) ||
-      Object.keys(doc.actions)[0] ||
-      "action_put_midnight_snack";
+  const existingSnackActionId = "action_put_midnight_snack";
+  const livingRoom = doc.pages.find((p) => p.id === "page_living_room");
+  const recoverMissingAction = text.startsWith("演示引用不存在动作");
+  const canRecoverHotspot = recoverMissingAction &&
+    livingRoom?.layout === "interactive_scene" && doc.actions[existingSnackActionId];
+  if (canRecoverHotspot || (text.includes("放下夜宵") && /热区|桌面|茶几|移到/.test(text))) {
+    if (livingRoom?.layout !== "interactive_scene" || !doc.actions[existingSnackActionId]) {
+      return null;
+    }
     const existingButton = livingRoom.elements.find(
       (el) => el.kind === "button" && el.actionId === existingSnackActionId
     );
@@ -140,8 +144,9 @@ function buildDeterministicFallbackProposal(
   }
 
   // Case 2: Add living room scene + DM entry + put midnight snack action (as button first)
-  if (text.includes("客厅") || text.includes("场景") || text.includes("界面")) {
-    const dmPage = doc.pages.find((p) => p.layout === "dm_chat") || doc.pages[0];
+  if ((text.includes("客厅") && /新增|增加|添加/.test(text)) || recoverMissingAction) {
+    const dmPage = doc.pages.find((p) => p.layout === "dm_chat");
+    if (!dmPage) return null;
     return {
       summary: "新增可交互「深夜客厅」场景、私信进入入口及「放下夜宵」动作",
       reasoning:
@@ -254,6 +259,8 @@ function buildDeterministicFallbackProposal(
     };
   }
 
+  if (!text.includes("免单券") || !text.includes("世界书")) return null;
+
   // Case 3: Add or update Lorebook entry
   return {
     summary: "新增独立世界书条目「直播间隐藏福利：室友专属免单券」并配置关键词触发条件",
@@ -291,7 +298,7 @@ export async function generateAgentProposal(params: {
   payload: AgentProposalPayload;
   mode: "live_llm" | "local_rule_fallback" | "simulated_failure";
   modelUsed: string;
-}> {
+} | null> {
   const { doc, instruction, simulateFailure = "none", llmOverride } = params;
 
   if (simulateFailure !== "none") {
@@ -304,8 +311,9 @@ export async function generateAgentProposal(params: {
 
   const llm = getLanguageModel(llmOverride, "agent");
   if (!llm) {
-    return {
-      payload: buildDeterministicFallbackProposal(doc, instruction),
+    const payload = buildDeterministicFallbackProposal(doc, instruction);
+    return payload && {
+      payload,
       mode: "local_rule_fallback",
       modelUsed: "local-rule-fallback",
     };
@@ -341,10 +349,10 @@ export async function generateAgentProposal(params: {
       mode: "live_llm",
       modelUsed: llm.config.model,
     };
-  } catch (err) {
-    console.warn("LLM generateObject failed, falling back to deterministic patch:", err);
-    return {
-      payload: buildDeterministicFallbackProposal(doc, instruction),
+  } catch {
+    const payload = buildDeterministicFallbackProposal(doc, instruction);
+    return payload && {
+      payload,
       mode: "local_rule_fallback",
       modelUsed: `${llm.config.model} (fallback)`,
     };

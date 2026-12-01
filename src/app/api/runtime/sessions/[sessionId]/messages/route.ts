@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { generateText } from "ai";
-import { db, ensureDbReady } from "@/db";
+import { db, ensureDbReady, withDbWrite } from "@/db";
 import {
   playSessions,
   sessionMessages,
@@ -14,7 +14,6 @@ import { type StateValue, type WorkDocument } from "@/lib/schema/work";
 import { createId } from "@/lib/utils";
 
 function buildContextAwareFallbackReply(params: {
-  work: WorkDocument;
   state: Record<string, StateValue>;
   injectedLorebookTitles: string[];
   userMessage: string;
@@ -43,7 +42,7 @@ export async function POST(
 ) {
   await ensureDbReady();
   const { sessionId } = await context.params;
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   const content = typeof body.content === "string" ? body.content.trim() : "";
 
   if (!content) {
@@ -71,6 +70,10 @@ export async function POST(
   }
 
   const doc = JSON.parse(version.documentJson) as WorkDocument;
+  if (!doc.pages.some((page) => page.id === session.currentPageId && page.layout === "dm_chat")) {
+    return NextResponse.json({ error: "请返回私信页面后再发送消息" }, { status: 409 });
+  }
+
   const gameplayState = JSON.parse(session.stateJson) as Record<string, StateValue>;
 
   const historyRows = await db
@@ -88,19 +91,14 @@ export async function POST(
     createdAt: r.createdAt,
   }));
 
-  const now = new Date();
+  const lastMessage = historyRows.at(-1);
+  const now = new Date(Math.max(
+    Date.now(),
+    Date.parse(session.updatedAt) + 1,
+    lastMessage ? Date.parse(lastMessage.createdAt) + 1 : 0
+  ));
   const timeLabel = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   const userMessageId = createId("msg_u");
-
-  await db.insert(sessionMessages).values({
-    id: userMessageId,
-    sessionId,
-    sender: "player",
-    content,
-    pageId: session.currentPageId,
-    timestampLabel: timeLabel,
-    createdAt: now.toISOString(),
-  });
 
   // Assemble exact context (state + lorebook + history)
   const assembled = buildTurnContext({
@@ -127,24 +125,17 @@ export async function POST(
         maxTokens: 280,
       });
       replyText = result.text.trim();
+      if (!replyText) throw new Error("模型返回了空回复");
       modelUsed = llm.config.model;
       providerMode = "live_llm";
     } catch (err) {
       console.warn("Live LLM call failed, using context-aware fallback:", err);
-      replyText = buildContextAwareFallbackReply({
-        work: doc,
-        state: gameplayState,
-        injectedLorebookTitles: assembled.lorebookEvaluations
-          .filter((e) => e.matched)
-          .map((e) => e.title),
-        userMessage: content,
-      });
       modelUsed = `${llm.config.model} (fallback)`;
-      providerMode = "mock_fallback";
     }
-  } else {
+  }
+
+  if (!replyText) {
     replyText = buildContextAwareFallbackReply({
-      work: doc,
       state: gameplayState,
       injectedLorebookTitles: assembled.lorebookEvaluations
         .filter((e) => e.matched)
@@ -154,11 +145,20 @@ export async function POST(
   }
 
   const latencyMs = Date.now() - startedAt;
-  const replyTime = new Date();
+  const replyTime = new Date(Math.max(Date.now(), now.getTime() + 1));
   const replyLabel = `${String(replyTime.getHours()).padStart(2, "0")}:${String(replyTime.getMinutes()).padStart(2, "0")}`;
   const assistantMessageId = createId("msg_a");
 
-  await db.insert(sessionMessages).values({
+  const playerMessage = {
+    id: userMessageId,
+    sessionId,
+    sender: "player",
+    content,
+    pageId: session.currentPageId,
+    timestampLabel: timeLabel,
+    createdAt: now.toISOString(),
+  };
+  const assistantMessage = {
     id: assistantMessageId,
     sessionId,
     sender: "character",
@@ -166,57 +166,56 @@ export async function POST(
     pageId: session.currentPageId,
     timestampLabel: replyLabel,
     createdAt: replyTime.toISOString(),
-  });
-
+  };
   const traceId = createId("trace");
-  await db.insert(sessionTurnTraces).values({
-    id: traceId,
-    sessionId,
-    userMessageId,
-    assistantMessageId,
-    modelUsed,
-    providerMode,
-    systemPrompt: assembled.systemPrompt,
-    messagesJson: JSON.stringify(assembled.messages),
-    stateSnapshotJson: JSON.stringify(assembled.stateSnapshot),
-    lorebookEvaluationsJson: JSON.stringify(assembled.lorebookEvaluations),
-    injectedLorebookIdsJson: JSON.stringify(assembled.injectedLorebookIds),
-    latencyMs,
-    createdAt: replyTime.toISOString(),
-  });
 
-  return NextResponse.json({
-    playerMessage: {
-      id: userMessageId,
-      sessionId,
-      sender: "player",
-      content,
-      pageId: session.currentPageId,
-      timestampLabel: timeLabel,
-      createdAt: now.toISOString(),
-    },
-    assistantMessage: {
-      id: assistantMessageId,
-      sessionId,
-      sender: "character",
-      content: replyText,
-      pageId: session.currentPageId,
-      timestampLabel: replyLabel,
-      createdAt: replyTime.toISOString(),
-    },
-    trace: {
+  return withDbWrite(() => db.transaction(async (tx) => {
+    const [latest] = await tx
+      .select({ updatedAt: playSessions.updatedAt })
+      .from(playSessions)
+      .where(eq(playSessions.id, sessionId))
+      .limit(1);
+    if (latest?.updatedAt !== session.updatedAt) {
+      return NextResponse.json({ error: "游玩会话已更新，请重新发送消息" }, { status: 409 });
+    }
+
+    await tx.insert(sessionMessages).values([playerMessage, assistantMessage]);
+    await tx.insert(sessionTurnTraces).values({
       id: traceId,
+      sessionId,
       userMessageId,
       assistantMessageId,
       modelUsed,
       providerMode,
       systemPrompt: assembled.systemPrompt,
-      messages: assembled.messages,
-      stateSnapshot: assembled.stateSnapshot,
-      lorebookEvaluations: assembled.lorebookEvaluations,
-      injectedLorebookIds: assembled.injectedLorebookIds,
+      messagesJson: JSON.stringify(assembled.messages),
+      stateSnapshotJson: JSON.stringify(assembled.stateSnapshot),
+      lorebookEvaluationsJson: JSON.stringify(assembled.lorebookEvaluations),
+      injectedLorebookIdsJson: JSON.stringify(assembled.injectedLorebookIds),
       latencyMs,
       createdAt: replyTime.toISOString(),
-    },
-  });
+    });
+    await tx.update(playSessions)
+      .set({ updatedAt: replyTime.toISOString() })
+      .where(eq(playSessions.id, sessionId));
+
+    return NextResponse.json({
+      playerMessage,
+      assistantMessage,
+      trace: {
+        id: traceId,
+        userMessageId,
+        assistantMessageId,
+        modelUsed,
+        providerMode,
+        systemPrompt: assembled.systemPrompt,
+        messages: assembled.messages,
+        stateSnapshot: assembled.stateSnapshot,
+        lorebookEvaluations: assembled.lorebookEvaluations,
+        injectedLorebookIds: assembled.injectedLorebookIds,
+        latencyMs,
+        createdAt: replyTime.toISOString(),
+      },
+    });
+  }));
 }

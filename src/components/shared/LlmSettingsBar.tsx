@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { KeyRound, X, CheckCircle2, AlertCircle } from "lucide-react";
+import { X } from "lucide-react";
 
 export type ClientLlmOverride = {
   apiKey?: string;
@@ -15,7 +15,13 @@ export function loadClientLlmOverride(): ClientLlmOverride {
   if (typeof window === "undefined") return {};
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as ClientLlmOverride) : {};
+    const saved = raw ? JSON.parse(raw) : null;
+    if (typeof saved?.apiKey !== "string" || !saved.apiKey.trim()) return {};
+    return {
+      apiKey: saved.apiKey,
+      baseURL: typeof saved.baseURL === "string" ? saved.baseURL : undefined,
+      model: typeof saved.model === "string" ? saved.model : undefined,
+    };
   } catch {
     return {};
   }
@@ -30,130 +36,152 @@ export function LlmSettingsButton({
 }) {
   const [open, setOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
-  const [baseURL, setBaseURL] = useState("https://api.openai.com/v1");
-  const [model, setModel] = useState("gpt-4o-mini");
+  const [baseURL, setBaseURL] = useState("");
+  const [model, setModel] = useState("");
+  const [saved, setSaved] = useState<ClientLlmOverride>({});
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    const saved = loadClientLlmOverride();
-    if (saved.apiKey) setApiKey(saved.apiKey);
-    if (saved.baseURL) setBaseURL(saved.baseURL);
-    if (saved.model) setModel(saved.model);
+    setSaved(loadClientLlmOverride());
   }, []);
 
-  const hasLive = Boolean(apiKey.trim() || serverConfigured);
+  const hasLive = Boolean(saved.apiKey || serverConfigured);
+  const activeModel = saved.apiKey ? saved.model || "本地配置" : serverModel || "服务端配置";
 
-  const handleSave = () => {
-    const payload: ClientLlmOverride = {
-      apiKey: apiKey.trim() || undefined,
-      baseURL: baseURL.trim() || undefined,
-      model: model.trim() || undefined,
-    };
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    setOpen(false);
+  const handleOpen = () => {
+    const current = loadClientLlmOverride();
+    setSaved(current);
+    setApiKey(current.apiKey ?? "");
+    setBaseURL(current.baseURL ?? "");
+    setModel(current.model ?? "");
+    setError("");
+    setOpen(true);
   };
 
-  const handleClear = () => {
-    setApiKey("");
-    setBaseURL("https://api.openai.com/v1");
-    setModel("gpt-4o-mini");
-    window.localStorage.removeItem(STORAGE_KEY);
-    setOpen(false);
+  const persist = (payload: ClientLlmOverride) => {
+    try {
+      if (payload.apiKey) {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+      } else {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+      setSaved(payload);
+      setOpen(false);
+    } catch {
+      setError("浏览器无法保存模型配置。");
+    }
+  };
+
+  const handleSave = () => {
+    const key = apiKey.trim();
+    if (!key && (baseURL.trim() || model.trim())) {
+      setError("使用自定义 Base URL 或模型时，请填写对应的 API Key。");
+      return;
+    }
+    persist({
+      apiKey: key || undefined,
+      baseURL: baseURL.trim() || undefined,
+      model: model.trim() || undefined,
+    });
   };
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition hover:border-violet-500/50 hover:bg-zinc-800"
+        onClick={handleOpen}
+        className="inline-flex items-center gap-2 rounded-md border border-[#e5e2da] bg-white px-2.5 py-1.5 text-xs font-medium text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
       >
-        {hasLive ? (
-          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-        ) : (
-          <AlertCircle className="h-3.5 w-3.5 text-amber-400" />
-        )}
-        <span>{hasLive ? `模型: ${model || serverModel || "已配置"}` : "配置大模型 Key"}</span>
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${
+            hasLive ? "bg-[#15803d]" : "bg-[#a16207]"
+          }`}
+        />
+        <span className="font-mono text-[11px]">
+          {hasLive ? activeModel : "未配置模型"}
+        </span>
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-950 p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#171614]/35 p-4 backdrop-blur-[2px]">
+          <div className="w-full max-w-md rounded-xl border border-[#e5e2da] bg-white p-6 shadow-sm">
             <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <KeyRound className="h-4 w-4 text-violet-400" />
-                <h3 className="text-sm font-semibold text-zinc-100">
-                  大模型运行时配置（OpenAI 兼容接口）
-                </h3>
-              </div>
+              <h3 className="text-sm font-semibold text-[#171614]">
+                模型运行时配置
+              </h3>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                className="rounded-md p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                className="rounded-md p-1 text-[#8c887e] transition-colors duration-150 hover:bg-[#f2f0eb] hover:text-[#171614]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <p className="mb-4 text-xs leading-relaxed text-zinc-400">
-              优先使用此处填写的配置（仅保存在浏览器 localStorage）；留空时自动读取服务端{" "}
-              <code className="rounded bg-zinc-900 px-1 py-0.5 text-zinc-300">.env</code> 中的{" "}
-              <code className="rounded bg-zinc-900 px-1 py-0.5 text-zinc-300">LLM_API_KEY</code>。
-              未配置时将自动启用本地回退模式用于演示架构链路。
+            <p className="mb-5 text-xs leading-relaxed text-[#5c5952]">
+              支持任意 OpenAI 兼容接口。此处填写的配置仅保存在当前浏览器，留空时将使用默认模型配置。
             </p>
 
-            <div className="space-y-3">
+            <div className="space-y-4">
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">API Key</label>
+                <label className="mb-1.5 block text-xs font-medium text-[#5c5952]">
+                  API Key
+                </label>
                 <input
                   type="password"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
-                  placeholder="sk-..."
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-violet-500"
+                  placeholder="留空则使用服务端环境变量"
+                  className="w-full rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">Base URL</label>
+                <label className="mb-1.5 block text-xs font-medium text-[#5c5952]">
+                  Base URL
+                </label>
                 <input
                   type="text"
                   value={baseURL}
                   onChange={(e) => setBaseURL(e.target.value)}
-                  placeholder="https://api.openai.com/v1 或 DeepSeek / OpenRouter 端点"
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-violet-500"
+                  placeholder="留空则根据 API Key 选择默认地址"
+                  className="w-full rounded-md border border-[#e5e2da] bg-white px-3 py-2 font-mono text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-zinc-400">Model</label>
+                <label className="mb-1.5 block text-xs font-medium text-[#5c5952]">
+                  Model
+                </label>
                 <input
                   type="text"
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash"
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100 outline-none focus:border-violet-500"
+                  placeholder="留空则使用默认模型"
+                  className="w-full rounded-md border border-[#e5e2da] bg-white px-3 py-2 font-mono text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
                 />
               </div>
             </div>
 
-            <div className="mt-5 flex items-center justify-between">
+            {error && <p role="alert" className="mt-3 text-xs text-[#b91c1c]">{error}</p>}
+            <div className="mt-6 flex items-center justify-between border-t border-[#e5e2da] pt-4">
               <button
                 type="button"
-                onClick={handleClear}
-                className="text-xs text-zinc-400 hover:text-zinc-200"
+                onClick={() => persist({})}
+                className="text-xs text-[#8c887e] transition-colors duration-150 hover:text-[#171614]"
               >
-                清空本地配置
+                清除本地覆盖
               </button>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="rounded-lg border border-zinc-800 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-900"
+                  className="rounded-md border border-[#e5e2da] bg-white px-3 py-1.5 text-xs font-medium text-[#5c5952] transition-colors duration-150 hover:bg-[#f2f0eb]"
                 >
                   取消
                 </button>
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="rounded-lg bg-violet-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-violet-500"
+                  className="rounded-md bg-[#c2410c] px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412]"
                 >
                   保存配置
                 </button>

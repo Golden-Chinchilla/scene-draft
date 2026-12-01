@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, ensureDbReady } from "@/db";
+import { db, ensureDbReady, withDbWrite } from "@/db";
 import { agentProposals, workDrafts } from "@/db/schema";
 import { generateAgentProposal, type SimulateFailureMode } from "@/lib/engine/agent";
 import { validateAndPreviewPatch } from "@/lib/engine/patch";
@@ -13,7 +13,7 @@ export async function POST(
 ) {
   await ensureDbReady();
   const { workId } = await context.params;
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
 
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
   const simulateFailure: SimulateFailureMode =
@@ -49,6 +49,13 @@ export async function POST(
     llmOverride: body.llmOverride,
   });
 
+  if (!generated) {
+    return NextResponse.json(
+      { error: "模型暂不可用，且没有适用于此指令的本地预设。请检查模型配置或使用预设修改。" },
+      { status: 503 }
+    );
+  }
+
   // For stale_draft simulation, intentionally bind baseDraftRevision to an older revision
   const baseDraftRevision =
     simulateFailure === "stale_draft" ? Math.max(0, draft.revision - 1) : draft.revision;
@@ -63,7 +70,7 @@ export async function POST(
   const proposalId = createId("prop");
   const now = new Date().toISOString();
 
-  await db.insert(agentProposals).values({
+  await withDbWrite(() => db.insert(agentProposals).values({
     id: proposalId,
     workId,
     instruction: effectiveInstruction,
@@ -73,7 +80,7 @@ export async function POST(
     validationJson: JSON.stringify(validation),
     errorMessage: validation.valid ? null : validation.issues.map((i) => i.message).join("; "),
     createdAt: now,
-  });
+  }));
 
   return NextResponse.json({
     proposal: {

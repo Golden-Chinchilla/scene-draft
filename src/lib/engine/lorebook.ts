@@ -78,7 +78,8 @@ export function evaluateLorebook(params: {
         };
       }
 
-      const stateMet = evaluateStateCondition(entry.trigger.stateCondition, gameplayState);
+      const hasRequiredCondition = entry.trigger.mode !== "state_match" || !!entry.trigger.stateCondition;
+      const stateMet = hasRequiredCondition && evaluateStateCondition(entry.trigger.stateCondition, gameplayState);
       const cleanKeywords = entry.trigger.keywords
         .map((k) => k.trim())
         .filter((k) => k.length > 0);
@@ -99,6 +100,10 @@ export function evaluateLorebook(params: {
           break;
         case "state_match":
           matched = stateMet;
+          if (!entry.trigger.stateCondition) {
+            reason = "未配置状态触发条件";
+            break;
+          }
           reason = matched
             ? `状态条件命中 (${entry.trigger.stateCondition?.key} ${entry.trigger.stateCondition?.operator} ${String(entry.trigger.stateCondition?.value)})`
             : `状态条件未满足 (${entry.trigger.stateCondition?.key})`;

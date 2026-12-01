@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { WORK_V1_INITIAL, WORK_V2_UI_MODIFIED, WORK_V3_FINAL } from "../src/db/seed-data.ts";
-import { validateAndPreviewPatch } from "../src/lib/engine/patch.ts";
+import { validateAndPreviewPatch, validateWorkDocument } from "../src/lib/engine/patch.ts";
 import { evaluateLorebook } from "../src/lib/engine/lorebook.ts";
-import { buildTurnContext, executeWorkAction } from "../src/lib/engine/runtime.ts";
+import { buildTurnContext, executeWorkAction, getInitialWorkState } from "../src/lib/engine/runtime.ts";
 
 test("Patch engine: local UI edit reuses existing action without mutating action definition", () => {
   const result = validateAndPreviewPatch({
@@ -81,6 +81,37 @@ test("Patch engine: blocks STALE_DRAFT when baseDraftRevision lags behind curren
 
   assert.equal(result.valid, false);
   assert.ok(result.issues.some((i) => i.code === "STALE_DRAFT"));
+});
+
+test("Work validation rejects broken page references in manually edited drafts", () => {
+  const document = structuredClone(WORK_V1_INITIAL);
+  document.pages[0].id = "renamed";
+
+  const result = validateWorkDocument(document);
+  assert.equal(result.document, undefined);
+  assert.ok(result.issues.some((issue) => issue.code === "INVALID_INITIAL_PAGE"));
+});
+
+test("Lorebook never matches a state trigger with no condition", () => {
+  const document = structuredClone(WORK_V3_FINAL);
+  const entry = document.lorebook[0];
+  entry.trigger = { mode: "state_match", keywords: [] };
+
+  const validation = validateWorkDocument(document);
+  assert.ok(validation.issues.some((issue) => issue.code === "INVALID_LOREBOOK_TRIGGER"));
+  const result = evaluateLorebook({ entries: [entry], userMessage: "", gameplayState: {} });
+  assert.equal(result.allEvaluations[0].matched, false);
+  assert.equal(result.allEvaluations[0].stateConditionMet, false);
+});
+
+test("Runtime applies declared defaults and preserves explicit opening values", () => {
+  const document = structuredClone(WORK_V3_FINAL);
+  delete document.opening.initialState.affection;
+  document.opening.initialState.snack_delivered = true;
+
+  const state = getInitialWorkState(document);
+  assert.equal(state.affection, 35);
+  assert.equal(state.snack_delivered, true);
 });
 
 test("Lorebook engine: accurately distinguishes hit vs miss inputs", () => {

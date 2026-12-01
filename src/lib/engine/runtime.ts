@@ -24,6 +24,13 @@ export type ActionExecutionOutcome = {
   toasts: string[];
 };
 
+export function getInitialWorkState(work: WorkDocument): Record<string, StateValue> {
+  return {
+    ...Object.fromEntries(work.stateSchema.map(({ key, defaultValue }) => [key, defaultValue])),
+    ...work.opening.initialState,
+  };
+}
+
 export function executeWorkAction(params: {
   work: WorkDocument;
   actionId: string;
@@ -31,7 +38,7 @@ export function executeWorkAction(params: {
   currentState: Record<string, StateValue>;
 }): ActionExecutionOutcome {
   const { work, actionId, currentPageId, currentState } = params;
-  const action = work.actions[actionId];
+  const action = Object.hasOwn(work.actions, actionId) ? work.actions[actionId] : undefined;
 
   if (!action) {
     return {

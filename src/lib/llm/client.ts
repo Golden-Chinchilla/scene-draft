@@ -7,26 +7,27 @@ export type LlmRuntimeOverride = {
 };
 
 export function resolveLlmConfig(override?: LlmRuntimeOverride, purpose: "chat" | "agent" = "chat") {
-  const apiKey = (
-    override?.apiKey ||
+  const localKey = typeof override?.apiKey === "string" ? override.apiKey.trim() : "";
+  const apiKey = localKey || (
     process.env.LLM_API_KEY ||
     process.env.AI_GATEWAY_API_KEY ||
     process.env.OPENAI_API_KEY ||
     ""
   ).trim();
-  const baseURL = (
-    override?.baseURL ||
-    process.env.LLM_BASE_URL ||
-    process.env.OPENAI_BASE_URL ||
-    (apiKey.startsWith("vck_") ? "https://ai-gateway.vercel.sh/v1" : "https://api.openai.com/v1")
-  ).trim();
+  const defaultUrl = apiKey.startsWith("vck_")
+    ? "https://ai-gateway.vercel.sh/v1"
+    : "https://api.openai.com/v1";
+  // Keep a browser-supplied endpoint paired with its browser-supplied key.
+  const baseURL = localKey
+    ? (typeof override?.baseURL === "string" && override.baseURL.trim()) || defaultUrl
+    : (process.env.LLM_BASE_URL || process.env.OPENAI_BASE_URL || "").trim() || defaultUrl;
+  const isGateway = baseURL.startsWith("https://ai-gateway.vercel.sh/");
   const defaultModel =
-    process.env.LLM_MODEL ||
-    (baseURL.includes("ai-gateway.vercel.sh") ? "openai/gpt-4o-mini" : "gpt-4o-mini");
-  const model = (
-    override?.model ||
-    (purpose === "agent" ? process.env.AGENT_MODEL || defaultModel : defaultModel)
-  ).trim();
+    isGateway ? "openai/gpt-4o-mini" : "gpt-4o-mini";
+  const configuredModel = localKey
+    ? (typeof override?.model === "string" ? override.model : "")
+    : (purpose === "agent" && process.env.AGENT_MODEL) || process.env.LLM_MODEL || "";
+  const model = configuredModel.trim() || defaultModel;
 
   return {
     configured: apiKey.length > 0,

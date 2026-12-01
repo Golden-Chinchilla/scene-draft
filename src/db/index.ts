@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { eq } from "drizzle-orm";
@@ -39,6 +40,24 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 export const db = drizzle(client, { schema });
+
+export async function withDbWrite<T>(write: () => PromiseLike<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await write();
+    } catch (error) {
+      if (
+        attempt >= 5 ||
+        !(error instanceof Error) ||
+        !("code" in error) ||
+        error.code !== "SQLITE_BUSY"
+      ) {
+        throw error;
+      }
+      await setTimeout(10 * 2 ** attempt);
+    }
+  }
+}
 
 async function initTablesAndSeed() {
   await client.executeMultiple(`
@@ -120,67 +139,72 @@ async function initTablesAndSeed() {
     );
   `);
 
-  const existing = await db
-    .select()
-    .from(schema.works)
-    .where(eq(schema.works.id, DEFAULT_WORK_ID))
-    .limit(1);
+  await withDbWrite(() => db.transaction(async (tx) => {
+    const existing = await tx
+      .select()
+      .from(schema.works)
+      .where(eq(schema.works.id, DEFAULT_WORK_ID))
+      .limit(1);
 
-  if (existing.length === 0) {
-    const now = new Date().toISOString();
-    await db.insert(schema.works).values({
-      id: DEFAULT_WORK_ID,
-      slug: "my-roommate-is-a-streamer",
-      title: WORK_V3_FINAL.meta.title,
-      description: WORK_V3_FINAL.meta.description,
-      activeDraftRevision: 3,
-      latestVersionId: VERSION_V3_ID,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    await db.insert(schema.workDrafts).values({
-      workId: DEFAULT_WORK_ID,
-      revision: 3,
-      documentJson: JSON.stringify(WORK_V3_FINAL),
-      updatedAt: now,
-    });
-
-    await db.insert(schema.workVersions).values([
-      {
-        id: VERSION_V1_ID,
-        workId: DEFAULT_WORK_ID,
-        versionNumber: 1,
-        label: "v1 · 初始版（纯私信对话）",
-        changeSummary: "创建《我的合租室友是主播》初始作品：私信页面、角色林小满、开场消息与基础合租公约世界书。",
-        documentJson: JSON.stringify(WORK_V1_INITIAL),
+    if (existing.length === 0) {
+      const now = new Date().toISOString();
+      await tx.insert(schema.works).values({
+        id: DEFAULT_WORK_ID,
+        slug: "my-roommate-is-a-streamer",
+        title: WORK_V3_FINAL.meta.title,
+        description: WORK_V3_FINAL.meta.description,
+        activeDraftRevision: 3,
+        latestVersionId: VERSION_V3_ID,
         createdAt: now,
-      },
-      {
-        id: VERSION_V2_ID,
+        updatedAt: now,
+      });
+
+      await tx.insert(schema.workDrafts).values({
         workId: DEFAULT_WORK_ID,
-        versionNumber: 2,
-        label: "v2 · 界面修改版（客厅 + 茶几热区）",
-        changeSummary: "新增可交互客厅场景、私信→客厅入口、复用动作「放下夜宵」并调整为茶几桌面热区。",
-        documentJson: JSON.stringify(WORK_V2_UI_MODIFIED),
-        createdAt: now,
-      },
-      {
-        id: VERSION_V3_ID,
-        workId: DEFAULT_WORK_ID,
-        versionNumber: 3,
-        label: "v3 · 最终版（界面 + 条件世界书）",
-        changeSummary: "新增独立世界书条目「直播间隐藏福利：室友专属免单券」，支持关键词条件触发与上下文验证。",
+        revision: 3,
         documentJson: JSON.stringify(WORK_V3_FINAL),
-        createdAt: now,
-      },
-    ]);
-  }
+        updatedAt: now,
+      });
+
+      await tx.insert(schema.workVersions).values([
+        {
+          id: VERSION_V1_ID,
+          workId: DEFAULT_WORK_ID,
+          versionNumber: 1,
+          label: "v1 · 初始版（纯私信对话）",
+          changeSummary: "创建《我的合租室友是主播》初始作品：私信页面、角色林小满、开场消息与基础合租公约世界书。",
+          documentJson: JSON.stringify(WORK_V1_INITIAL),
+          createdAt: now,
+        },
+        {
+          id: VERSION_V2_ID,
+          workId: DEFAULT_WORK_ID,
+          versionNumber: 2,
+          label: "v2 · 界面修改版（客厅 + 茶几热区）",
+          changeSummary: "新增可交互客厅场景、私信→客厅入口、复用动作「放下夜宵」并调整为茶几桌面热区。",
+          documentJson: JSON.stringify(WORK_V2_UI_MODIFIED),
+          createdAt: now,
+        },
+        {
+          id: VERSION_V3_ID,
+          workId: DEFAULT_WORK_ID,
+          versionNumber: 3,
+          label: "v3 · 最终版（界面 + 条件世界书）",
+          changeSummary: "新增独立世界书条目「直播间隐藏福利：室友专属免单券」，支持关键词条件触发与上下文验证。",
+          documentJson: JSON.stringify(WORK_V3_FINAL),
+          createdAt: now,
+        },
+      ]);
+    }
+  }));
 }
 
 export async function ensureDbReady() {
   if (!globalForDb.__sceneDraftInitPromise) {
-    globalForDb.__sceneDraftInitPromise = initTablesAndSeed();
+    globalForDb.__sceneDraftInitPromise = initTablesAndSeed().catch((error) => {
+      globalForDb.__sceneDraftInitPromise = undefined;
+      throw error;
+    });
   }
   await globalForDb.__sceneDraftInitPromise;
 }

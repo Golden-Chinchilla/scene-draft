@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
-import { db, ensureDbReady } from "@/db";
+import { db, ensureDbReady, withDbWrite } from "@/db";
 import { workDrafts, works, workVersions } from "@/db/schema";
 import { WORK_V1_INITIAL } from "@/db/seed-data";
 import { resolveLlmConfig } from "@/lib/llm/client";
@@ -8,9 +8,9 @@ import { createId } from "@/lib/utils";
 import { z } from "zod";
 
 const CreateWorkBodySchema = z.object({
-  title: z.string().min(1).max(60),
-  description: z.string().max(300).optional(),
-  characterName: z.string().min(1).max(30).optional(),
+  title: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).optional(),
+  characterName: z.string().trim().min(1).max(30).optional(),
 });
 
 export async function GET() {
@@ -45,7 +45,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   await ensureDbReady();
-  const body = await req.json().catch(() => ({}));
+  const body = (await req.json().catch(() => null)) ?? {};
   const parsed = CreateWorkBodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -67,33 +67,33 @@ export async function POST(req: Request) {
     doc.pages[0].title = `${parsed.data.characterName} · 私信`;
   }
 
-  await db.insert(works).values({
-    id: workId,
-    slug,
-    title: doc.meta.title,
-    description: doc.meta.description,
-    activeDraftRevision: 1,
-    latestVersionId: versionId,
-    createdAt: now,
-    updatedAt: now,
-  });
-
-  await db.insert(workDrafts).values({
-    workId,
-    revision: 1,
-    documentJson: JSON.stringify(doc),
-    updatedAt: now,
-  });
-
-  await db.insert(workVersions).values({
-    id: versionId,
-    workId,
-    versionNumber: 1,
-    label: "v1 · 初始版",
-    changeSummary: "新建初始可玩作品",
-    documentJson: JSON.stringify(doc),
-    createdAt: now,
-  });
+  await withDbWrite(() => db.batch([
+    db.insert(works).values({
+      id: workId,
+      slug,
+      title: doc.meta.title,
+      description: doc.meta.description,
+      activeDraftRevision: 1,
+      latestVersionId: versionId,
+      createdAt: now,
+      updatedAt: now,
+    }),
+    db.insert(workDrafts).values({
+      workId,
+      revision: 1,
+      documentJson: JSON.stringify(doc),
+      updatedAt: now,
+    }),
+    db.insert(workVersions).values({
+      id: versionId,
+      workId,
+      versionNumber: 1,
+      label: "v1 · 初始版",
+      changeSummary: "新建初始可玩作品",
+      documentJson: JSON.stringify(doc),
+      createdAt: now,
+    }),
+  ]));
 
   const created = await db.select().from(works).where(eq(works.id, workId)).limit(1);
   return NextResponse.json({ work: created[0], versionId }, { status: 201 });
