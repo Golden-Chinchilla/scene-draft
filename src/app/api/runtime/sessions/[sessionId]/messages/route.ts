@@ -1,15 +1,19 @@
 import { NextResponse } from "next/server";
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { generateText } from "ai";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { db, ensureDbReady, withDbTransaction } from "@/db";
+import { loadConversationMemory } from "@/db/conversation-memory";
 import {
   playSessions,
   sessionMessages,
+  sessionMemories,
   sessionTurnTraces,
   workVersions,
 } from "@/db/schema";
-import { buildTurnContext, type SessionMessageRecord } from "@/lib/engine/runtime";
+import { buildTurnContext } from "@/lib/engine/runtime";
 import { getLanguageModel } from "@/lib/llm/client";
+import { summarizeConversation } from "@/lib/llm/conversation-summary";
+import { budgetUnits, MAX_PLAYER_INPUT, SUMMARY_THRESHOLD } from "@/lib/engine/conversation-memory";
 import { type StateValue, type WorkDocument } from "@/lib/schema/work";
 import { createId } from "@/lib/utils";
 
@@ -49,6 +53,10 @@ export async function POST(
     return NextResponse.json({ error: "消息内容不能为空" }, { status: 400 });
   }
 
+  if (budgetUnits(content) > MAX_PLAYER_INPUT) {
+    return NextResponse.json({ error: "消息太长，请分成几条发送。" }, { status: 400 });
+  }
+
   const [session] = await db
     .select()
     .from(playSessions)
@@ -76,22 +84,14 @@ export async function POST(
 
   const gameplayState = JSON.parse(session.stateJson) as Record<string, StateValue>;
 
-  const historyRows = await db
-    .select()
-    .from(sessionMessages)
-    .where(eq(sessionMessages.sessionId, sessionId))
-    .orderBy(asc(sessionMessages.createdAt));
+  const { history, stored, expired, recalled } = await loadConversationMemory(sessionId, content);
+  const checkpoint = expired.length >= SUMMARY_THRESHOLD ? expired.at(-1) : undefined;
+  const previousSummary = stored?.summary ?? "";
+  const summary = checkpoint
+    ? await summarizeConversation(previousSummary, expired, req.signal)
+    : previousSummary;
 
-  const history: SessionMessageRecord[] = historyRows.map((r) => ({
-    id: r.id,
-    sender: r.sender as SessionMessageRecord["sender"],
-    content: r.content,
-    pageId: r.pageId,
-    timestampLabel: r.timestampLabel,
-    createdAt: r.createdAt,
-  }));
-
-  const lastMessage = historyRows.at(-1);
+  const lastMessage = history.at(-1);
   const now = new Date(Math.max(
     Date.now(),
     Date.parse(session.updatedAt) + 1,
@@ -106,10 +106,12 @@ export async function POST(
     history,
     gameplayState,
     userMessage: content,
+    summary,
+    recalled,
   });
 
   const startedAt = Date.now();
-  const llm = getLanguageModel(body.llmOverride, "chat");
+  const llm = getLanguageModel("chat");
 
   let replyText = "";
   let modelUsed = "mock-context-responder";
@@ -138,7 +140,7 @@ export async function POST(
     replyText = buildContextAwareFallbackReply({
       state: gameplayState,
       injectedLorebookTitles: assembled.lorebookEvaluations
-        .filter((e) => e.matched)
+        .filter((e) => assembled.injectedLorebookIds.includes(e.entryId))
         .map((e) => e.title),
       userMessage: content,
     });
@@ -169,7 +171,7 @@ export async function POST(
   };
   const traceId = createId("trace");
 
-  return withDbWrite(() => db.transaction(async (tx) => {
+  return withDbTransaction(async (tx) => {
     const [latest] = await tx
       .select({ updatedAt: playSessions.updatedAt })
       .from(playSessions)
@@ -180,6 +182,15 @@ export async function POST(
     }
 
     await tx.insert(sessionMessages).values([playerMessage, assistantMessage]);
+    if (checkpoint) {
+      const memory = {
+        summary,
+        lastMessageAt: checkpoint.createdAt,
+        lastMessageId: checkpoint.id,
+      };
+      await tx.insert(sessionMemories).values({ sessionId, ...memory })
+        .onConflictDoUpdate({ target: sessionMemories.sessionId, set: memory });
+    }
     await tx.insert(sessionTurnTraces).values({
       id: traceId,
       sessionId,
@@ -209,6 +220,12 @@ export async function POST(
         modelUsed,
         providerMode,
         systemPrompt: assembled.systemPrompt,
+        contextUsage: {
+          historyMessages: assembled.historyTurnCount,
+          inputUnits: assembled.inputUnits,
+          recalledMessageIds: assembled.recalledMessageIds,
+          hasSummary: Boolean(summary),
+        },
         messages: assembled.messages,
         stateSnapshot: assembled.stateSnapshot,
         lorebookEvaluations: assembled.lorebookEvaluations,
@@ -217,5 +234,5 @@ export async function POST(
         createdAt: replyTime.toISOString(),
       },
     });
-  }));
+  });
 }

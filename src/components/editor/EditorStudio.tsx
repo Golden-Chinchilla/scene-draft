@@ -4,17 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import { MobileWorkPlayer } from "@/components/mobile/MobileWorkPlayer";
-import {
-  LlmSettingsButton,
-  loadClientLlmOverride,
-} from "@/components/shared/LlmSettingsBar";
 import { executeWorkAction, getInitialWorkState, type SessionMessageRecord } from "@/lib/engine/runtime";
 import {
   type AgentProposalPayload,
+  type DiffItem,
+  type ValidationIssue,
   type ValidationResult,
 } from "@/lib/schema/patch";
 import { type StateValue, type WorkDocument } from "@/lib/schema/work";
-import { cn } from "@/lib/utils";
+import { cn, displayVersionLabel } from "@/lib/utils";
+import { type EditableObject, lorebookModes, ObjectEditor } from "./ObjectEditor";
 
 type VersionItem = {
   id: string;
@@ -46,18 +45,64 @@ type SelectedTarget =
   | { kind: "action"; id: string }
   | { kind: "lorebook"; id: string };
 
+const proposalStatusLabels = {
+  pending: "待确认",
+  applied: "已应用",
+  rejected: "已拒绝",
+  failed: "应用失败",
+} satisfies Record<ProposalItem["status"], string>;
+
+const validationMessages = {
+  STALE_DRAFT: "草稿有新的修改，请基于最新草稿重新生成提案。",
+  SCHEMA_INVALID: "有些内容的设置不完整或无效，请检查相关内容。",
+  MISSING_PAGE: "要修改的页面已不存在，请选择现有页面。",
+  MISSING_ACTION_REF: "有一项互动缺少对应的动作，请选择已有动作或补充新动作。",
+  INVALID_NAVIGATE_TARGET: "有一个跳转动作找不到目标页面，请选择现有页面。",
+  INVALID_INITIAL_PAGE: "故事的开场页面已不存在，请设置新的开场页面。",
+  INVALID_LOREBOOK_TRIGGER: "有一条世界书的触发条件不完整，请检查触发设置。",
+  LAYOUT_MISMATCH: "这项修改和页面类型不匹配，请检查要修改的是私信页还是场景页。",
+} satisfies Record<ValidationIssue["code"], string>;
+
+const diffLabels = {
+  upsert_state_var: ["游玩状态", "label"],
+  upsert_action: ["互动动作", "name"],
+  upsert_page: ["页面", "title"],
+  upsert_dm_quick_action: ["快捷入口", "label"],
+  remove_dm_quick_action: ["快捷入口", "label"],
+  upsert_scene_element: ["场景互动", "label"],
+  remove_scene_element: ["场景互动", "label"],
+  upsert_lorebook_entry: ["世界书条目", "title"],
+  remove_lorebook_entry: ["世界书条目", "title"],
+  update_character: ["角色设定", "name"],
+} satisfies Record<DiffItem["op"], [string, string]>;
+
+function describeChange(diff: DiffItem) {
+  const [label, nameField] = diffLabels[diff.op];
+  const entry = diff.after ?? diff.before;
+  const name = entry && typeof entry === "object" ? (entry as Record<string, unknown>)[nameField] : null;
+  const verb = diff.op.startsWith("remove_") ? "移除" : diff.before || diff.op === "update_character" ? "修改" : "新增";
+  return typeof name === "string" && name ? `${verb}${label}「${name}」` : `${verb}${label}`;
+}
+
+function isSimulation(proposal: ProposalItem) {
+  return proposal.payload.summary.startsWith("【错误演示】") ||
+    proposal.payload.summary.startsWith("【并发冲突演示】") ||
+    proposal.instruction.startsWith("演示引用不存在动作的非法修改") ||
+    proposal.instruction.startsWith("演示草稿版本冲突（stale draft）");
+}
+
 export function EditorStudio({
   workId,
-  serverLlmConfigured,
-  serverLlmModel,
+  reviewMode,
 }: {
   workId: string;
-  serverLlmConfigured: boolean;
-  serverLlmModel: string;
+  reviewMode: boolean;
 }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [latestVersionId, setLatestVersionId] = useState<string | null>(null);
+  const reviewSuffix = reviewMode ? "?review=1" : "";
+  const latestPlayHref = latestVersionId ? `/play/${latestVersionId}${reviewSuffix}` : undefined;
   const [revision, setRevision] = useState(1);
   const [doc, setDoc] = useState<WorkDocument | null>(null);
   const [versions, setVersions] = useState<VersionItem[]>([]);
@@ -75,8 +120,7 @@ export function EditorStudio({
   const [previewMessages, setPreviewMessages] = useState<SessionMessageRecord[]>([]);
   const [previewToast, setPreviewToast] = useState<string | null>(null);
 
-  const [jsonBuffer, setJsonBuffer] = useState("");
-  const [jsonError, setJsonError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [publishing, setPublishing] = useState(false);
 
@@ -136,30 +180,40 @@ export function EditorStudio({
     return () => controller.abort();
   }, [fetchWork]);
 
-  const selectedObject = useMemo(() => {
+  const selectedObject = useMemo<EditableObject | null>(() => {
     if (!doc) return null;
     switch (selectedTarget.kind) {
       case "character":
-        return doc.character;
-      case "page":
-        return doc.pages.find((p) => p.id === selectedTarget.id) ?? doc.pages[0];
-      case "action":
-        return doc.actions[selectedTarget.id] ?? null;
-      case "lorebook":
-        return doc.lorebook.find((e) => e.id === selectedTarget.id) ?? null;
+        return { kind: "character", value: doc.character };
+      case "page": {
+        const value = doc.pages.find((page) => page.id === selectedTarget.id) ?? doc.pages[0];
+        return { kind: "page", value };
+      }
+      case "action": {
+        const value = doc.actions[selectedTarget.id];
+        return value ? { kind: "action", value } : null;
+      }
+      case "lorebook": {
+        const value = doc.lorebook.find((entry) => entry.id === selectedTarget.id);
+        return value ? { kind: "lorebook", value } : null;
+      }
     }
   }, [doc, selectedTarget]);
 
-  useEffect(() => {
-    setJsonBuffer(selectedObject ? JSON.stringify(selectedObject, null, 2) : "");
-    setJsonError(null);
-  }, [selectedObject]);
-
-  const handleSelectPage = (pageId: string) => {
-    setSelectedTarget({ kind: "page", id: pageId });
-    setPreviewPageId(pageId);
+  function selectObject(target: SelectedTarget) {
+    setSelectedTarget((current) =>
+      current.kind === target.kind && (!("id" in target) || ("id" in current && current.id === target.id))
+        ? current : target
+    );
+    setSaveError(null);
+    setCenterMode("inspector");
     setMobileTab("canvas");
-  };
+  }
+
+  function handleSelectPage(pageId: string) {
+    selectObject({ kind: "page", id: pageId });
+    setPreviewPageId(pageId);
+  }
 
   const handlePreviewAction = (actionId: string) => {
     if (!doc) return;
@@ -195,33 +249,23 @@ export function EditorStudio({
     }
   };
 
-  const handleSaveSelectedJson = async () => {
-    if (!doc || !selectedObject) return;
-    setJsonError(null);
-    let parsedObj: unknown;
-    try {
-      parsedObj = JSON.parse(jsonBuffer);
-    } catch (e) {
-      setJsonError(`JSON 格式错误: ${(e as Error).message}`);
-      return;
-    }
-
-    const nextDoc = structuredClone(doc);
-    let nextTarget = selectedTarget;
-    if (selectedTarget.kind === "character") {
-      nextDoc.character = parsedObj as WorkDocument["character"];
-    } else if (selectedTarget.kind === "page") {
-      const idx = doc.pages.indexOf(selectedObject as WorkDocument["pages"][number]);
-      const page = parsedObj as WorkDocument["pages"][number];
-      nextDoc.pages[idx] = page;
-      if (typeof page?.id === "string") nextTarget = { kind: "page", id: page.id };
-    } else if (selectedTarget.kind === "action") {
-      nextDoc.actions[selectedTarget.id] = parsedObj as WorkDocument["actions"][string];
-    } else if (selectedTarget.kind === "lorebook") {
-      const idx = nextDoc.lorebook.findIndex((l) => l.id === selectedTarget.id);
-      const entry = parsedObj as WorkDocument["lorebook"][number];
-      nextDoc.lorebook[idx] = entry;
-      if (typeof entry?.id === "string") nextTarget = { kind: "lorebook", id: entry.id };
+  const handleSaveObject = async (object: EditableObject) => {
+    if (!doc || draftBusy) return;
+    setSaveError(null);
+    const nextDoc = { ...doc };
+    switch (object.kind) {
+      case "character":
+        nextDoc.character = object.value;
+        break;
+      case "page":
+        nextDoc.pages = doc.pages.map((page) => page.id === object.value.id ? object.value : page);
+        break;
+      case "action":
+        nextDoc.actions = { ...doc.actions, [object.value.id]: object.value };
+        break;
+      case "lorebook":
+        nextDoc.lorebook = doc.lorebook.map((entry) => entry.id === object.value.id ? object.value : entry);
+        break;
     }
 
     setSavingDraft(true);
@@ -233,16 +277,16 @@ export function EditorStudio({
       });
       const data = await res.json();
       if (!res.ok) {
-        setJsonError(data.issues?.map((issue: { message: string }) => issue.message).join("、") || data.error || "保存草稿失败");
+        setSaveError(data.issues?.map((issue: ValidationIssue) => reviewMode ? issue.message : validationMessages[issue.code]).filter(Boolean).join(" ") || data.error || "保存草稿失败");
         return;
       }
       setDoc(data.draft.document);
       setRevision(data.draft.revision);
       resetPreviewFromDoc(data.draft.document);
-      setSelectedTarget(nextTarget);
-      notify("ok", `已保存草稿，当前 revision #${data.draft.revision}`);
+      if (object.kind === "page") setPreviewPageId(object.value.id);
+      notify("ok", "已保存到草稿");
     } catch {
-      setJsonError("保存草稿失败，请重试。");
+      setSaveError("保存草稿失败，请重试。");
     } finally {
       setSavingDraft(false);
     }
@@ -265,7 +309,7 @@ export function EditorStudio({
       setRevision(data.draft.revision);
       resetPreviewFromDoc(data.draft.document);
       setSelectedTarget({ kind: "page", id: data.draft.document.opening.initialPageId });
-      notify("ok", `已将「${label}」载入草稿（rev #${data.draft.revision}），历史版本不变`);
+      notify("ok", `已将「${label}」载入草稿`);
     } catch {
       notify("err", "加载版本失败，请重试。");
     } finally {
@@ -281,7 +325,7 @@ export function EditorStudio({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           revision,
-          changeSummary: `从草稿 revision #${revision} 手动发布快照`,
+          changeSummary: "发布当前草稿",
         }),
       });
       const data = await res.json();
@@ -291,7 +335,7 @@ export function EditorStudio({
       }
       setVersions((prev) => [...prev, data.version]);
       setLatestVersionId(data.version.id);
-      notify("ok", `已发布不可变可玩版本：${data.version.label}`);
+      notify("ok", `已发布「${data.version.label}」`);
     } catch {
       notify("err", "发布版本失败，请重试。");
     } finally {
@@ -308,28 +352,26 @@ export function EditorStudio({
 
     setProposing(true);
     try {
-      const llmOverride = loadClientLlmOverride();
       const res = await fetch(`/api/works/${workId}/agent/propose`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           instruction: promptText,
           simulateFailure,
-          llmOverride,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        notify("err", data.error || "生成修改提案失败");
+        notify("err", !reviewMode && res.status === 503 ? "AI 助手暂时不可用，请稍后再试。" : data.error || "生成修改提案失败");
         return;
       }
       setProposals((prev) => [data.proposal, ...prev]);
       setActiveProposalId(data.proposal.id);
       if (!customInstruction) setInstruction("");
       if (!data.proposal.validation.valid) {
-        notify("err", "提案预校验未通过，可点击「尝试应用」观察系统拦截与恢复流程");
+        notify("err", "这份提案暂时无法应用，请查看原因或重新生成。");
       } else {
-        notify("ok", "已生成结构化修改提案，请审阅变更后决定是否应用");
+        notify("ok", "提案已生成，请确认修改内容。");
       }
     } catch {
       notify("err", "生成提案失败，请重试。");
@@ -363,7 +405,7 @@ export function EditorStudio({
               : p
           )
         );
-        notify("err", data.error || "应用提案被校验层拦截，草稿与历史版本未受影响");
+        notify("err", reviewMode && data.error ? data.error : "无法应用这份提案，请查看原因或重试。");
         return;
       }
 
@@ -385,7 +427,7 @@ export function EditorStudio({
         "ok",
         data.publishedVersion
           ? `已应用修改并发布版本「${data.publishedVersion.label}」`
-          : `已应用修改到草稿 revision #${data.draft.revision}`
+          : "已将修改保存到草稿"
       );
     } catch {
       notify("err", "应用提案失败，请重试。");
@@ -413,8 +455,9 @@ export function EditorStudio({
     }
   };
 
+  const visibleProposals = reviewMode ? proposals : proposals.filter((p) => !isSimulation(p));
   const activeProposal =
-    proposals.find((p) => p.id === activeProposalId) ?? proposals[0] ?? null;
+    visibleProposals.find((p) => p.id === activeProposalId) ?? visibleProposals[0] ?? null;
 
   if (!loading && (loadError || !doc)) {
     return (
@@ -451,29 +494,23 @@ export function EditorStudio({
               {doc.meta.title}
             </h1>
             <span className="shrink-0 text-xs text-[#8c887e]">
-              草稿 v{revision}
+              {reviewMode ? `草稿 v${revision}` : "草稿"}
             </span>
           </div>
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <div className="hidden sm:block">
-            <LlmSettingsButton
-              serverConfigured={serverLlmConfigured}
-              serverModel={serverLlmModel}
-            />
-          </div>
           <button
             type="button"
             onClick={handlePublishSnapshot}
             disabled={draftBusy}
             className="rounded-md border border-[#e5e2da] bg-white px-3 py-1.5 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb]"
           >
-            {publishing ? "发布中..." : "发布快照"}
+            {publishing ? "发布中..." : "发布版本"}
           </button>
-          {latestVersionId && (
+          {latestPlayHref && (
             <Link
-              href={`/play/${latestVersionId}`}
+              href={latestPlayHref}
               className="rounded-md bg-[#c2410c] px-3 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412]"
             >
               试玩最新版
@@ -546,7 +583,7 @@ export function EditorStudio({
               <div className="space-y-0.5">
                 {doc.pages.map((p) => {
                   const active =
-                    selectedTarget.kind === "page" && selectedTarget.id === p.id;
+                    selectedObject?.kind === "page" && selectedObject.value.id === p.id;
                   return (
                     <button
                       key={p.id}
@@ -572,7 +609,7 @@ export function EditorStudio({
             {/* Actions */}
             <div>
               <div className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-[#8c887e]">
-                动作表 ({Object.keys(doc.actions).length})
+                互动动作 ({Object.keys(doc.actions).length})
               </div>
               <div className="space-y-0.5">
                 {Object.values(doc.actions).length === 0 ? (
@@ -585,11 +622,7 @@ export function EditorStudio({
                       <button
                         key={a.id}
                         type="button"
-                        onClick={() => {
-                          setSelectedTarget({ kind: "action", id: a.id });
-                          setCenterMode("inspector");
-                          setMobileTab("canvas");
-                        }}
+                        onClick={() => selectObject({ kind: "action", id: a.id })}
                         className={cn(
                           "flex w-full flex-col rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150",
                           active
@@ -598,9 +631,6 @@ export function EditorStudio({
                         )}
                       >
                         <span>{a.name}</span>
-                        <span className="truncate font-mono text-[10px] text-[#8c887e]">
-                          {a.id}
-                        </span>
                       </button>
                     );
                   })
@@ -621,11 +651,7 @@ export function EditorStudio({
                     <button
                       key={entry.id}
                       type="button"
-                      onClick={() => {
-                        setSelectedTarget({ kind: "lorebook", id: entry.id });
-                        setCenterMode("inspector");
-                        setMobileTab("canvas");
-                      }}
+                      onClick={() => selectObject({ kind: "lorebook", id: entry.id })}
                       className={cn(
                         "flex w-full flex-col rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150",
                         active
@@ -634,8 +660,8 @@ export function EditorStudio({
                       )}
                     >
                       <span className="truncate">{entry.title}</span>
-                      <span className="truncate font-mono text-[10px] text-[#8c887e]">
-                        {entry.trigger.mode} · {entry.trigger.keywords.slice(0, 2).join("/")}
+                      <span className="truncate text-[10px] text-[#8c887e]">
+                        {entry.enabled ? lorebookModes.find((mode) => mode.value === entry.trigger.mode)?.label : "已停用"}
                       </span>
                     </button>
                   );
@@ -650,11 +676,7 @@ export function EditorStudio({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedTarget({ kind: "character" });
-                  setCenterMode("inspector");
-                  setMobileTab("canvas");
-                }}
+                onClick={() => selectObject({ kind: "character" })}
                 className={cn(
                   "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition-colors duration-150",
                   selectedTarget.kind === "character"
@@ -676,10 +698,10 @@ export function EditorStudio({
             <div className="max-h-48 divide-y divide-[#e5e2da] overflow-y-auto rounded-md border border-[#e5e2da] bg-white">
               {versions.map((v) => (
                 <div key={v.id} className="p-2.5 text-xs">
-                  <div className="font-medium text-[#171614]">{v.label}</div>
+                  <div className="font-medium text-[#171614]">{displayVersionLabel(v.label)}</div>
                   <div className="mt-1.5 flex items-center gap-3 text-[11px]">
                     <Link
-                      href={`/play/${v.id}`}
+                      href={`/play/${v.id}${reviewSuffix}`}
                       className="font-medium text-[#c2410c] hover:underline"
                     >
                       试玩
@@ -687,7 +709,7 @@ export function EditorStudio({
                     <button
                       type="button"
                       disabled={draftBusy}
-                      onClick={() => handleLoadVersionIntoDraft(v.id, v.label)}
+                      onClick={() => handleLoadVersionIntoDraft(v.id, displayVersionLabel(v.label))}
                       className="text-[#5c5952] hover:text-[#171614]"
                     >
                       载入草稿
@@ -718,7 +740,7 @@ export function EditorStudio({
                     : "text-[#5c5952] hover:text-[#171614]"
                 )}
               >
-                手机预览 (375px)
+                手机预览
               </button>
               <button
                 type="button"
@@ -730,7 +752,7 @@ export function EditorStudio({
                     : "text-[#5c5952] hover:text-[#171614]"
                 )}
               >
-                对象 JSON 编辑
+                编辑内容
               </button>
             </div>
 
@@ -763,8 +785,8 @@ export function EditorStudio({
             )}
           </div>
 
-          <div className="flex-1 overflow-auto p-6">
-            {centerMode === "preview" ? (
+          <div className="flex-1 overflow-auto p-4 sm:p-6">
+            {centerMode === "preview" && (
               <div className="flex flex-col items-center">
                 <MobileWorkPlayer
                   work={doc}
@@ -774,47 +796,25 @@ export function EditorStudio({
                   onExecuteAction={handlePreviewAction}
                   toastMessage={previewToast}
                   previewOnly
-                />
-                <p className="mt-3 text-center text-[11px] text-[#8c887e]">
-                  可在预览中直接验证页面跳转与茶几热区；真实大模型对话请点击右上角「试玩最新版」。
-                </p>
-              </div>
-            ) : (
-              <div className="mx-auto max-w-2xl space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="font-mono text-xs font-semibold text-[#171614]">
-                      {selectedTarget.kind}
-                      {"id" in selectedTarget ? ` / ${selectedTarget.id}` : ""}
-                    </div>
-                    <p className="mt-0.5 text-[11px] text-[#8c887e]">
-                      直接修改并保存将递增草稿 revision。
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={draftBusy || !selectedObject}
-                    onClick={handleSaveSelectedJson}
-                    className="rounded-md bg-[#c2410c] px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
-                  >
-                    {savingDraft ? "保存中..." : "保存草稿"}
-                  </button>
-                </div>
-
-                {jsonError && (
-                  <div className="rounded-md border border-[#fecaca] bg-[#fef2f2] p-2.5 text-xs text-[#b91c1c]">
-                    {jsonError}
-                  </div>
-                )}
-
-                <textarea
-                  value={jsonBuffer}
-                  onChange={(e) => setJsonBuffer(e.target.value)}
-                  spellCheck={false}
-                  className="h-[580px] w-full rounded-lg border border-[#e5e2da] bg-white p-4 font-mono text-xs leading-relaxed text-[#171614] outline-none transition-colors duration-150 focus:border-[#171614]"
+                  previewPlayHref={latestPlayHref}
                 />
               </div>
             )}
+            <div hidden={centerMode !== "inspector"}>
+              {selectedObject ? (
+                <ObjectEditor
+                  key={`${selectedObject.kind}:${selectedObject.value.id}:${revision}`}
+                  initial={selectedObject}
+                  work={doc}
+                  busy={draftBusy}
+                  saving={savingDraft}
+                  error={saveError}
+                  onSave={handleSaveObject}
+                />
+              ) : (
+                <p className="text-center text-sm text-[#8c887e]">请从作品结构中选择要编辑的内容。</p>
+              )}
+            </div>
           </div>
         </section>
 
@@ -833,66 +833,68 @@ export function EditorStudio({
             </div>
 
             {/* Workflow Preset Chips */}
-            <div className="mb-3 space-y-2">
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  disabled={proposing}
-                  onClick={() =>
-                    handlePropose(
-                      "增加一个可交互的深夜客厅场景，以及从私信进入客厅的入口，并在客厅放一个「放下夜宵」按钮和「回到私信」按钮。"
-                    )
-                  }
-                  className="rounded-md border border-[#e5e2da] bg-[#f9f8f5] px-2.5 py-1 text-[11px] text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
-                >
-                  1. 新增客厅界面
-                </button>
-                <button
-                  type="button"
-                  disabled={proposing}
-                  onClick={() =>
-                    handlePropose(
-                      "局部调整客厅界面：把「放下夜宵」从底部按钮移到茶几桌面热区，并复用已有动作 action_put_midnight_snack。"
-                    )
-                  }
-                  className="rounded-md border border-[#e5e2da] bg-[#f9f8f5] px-2.5 py-1 text-[11px] text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
-                >
-                  2. 局部改为桌面热区
-                </button>
-                <button
-                  type="button"
-                  disabled={proposing}
-                  onClick={() =>
-                    handlePropose(
-                      "新增一条独立世界书条目「直播间隐藏福利：室友专属免单券」，当玩家输入包含免单券或满崽请客时注入模型上下文。"
-                    )
-                  }
-                  className="rounded-md border border-[#e5e2da] bg-[#f9f8f5] px-2.5 py-1 text-[11px] text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
-                >
-                  3. 新增条件世界书
-                </button>
-              </div>
+            {reviewMode && (
+              <div className="mb-3 space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={proposing}
+                    onClick={() =>
+                      handlePropose(
+                        "增加一个可交互的深夜客厅场景，以及从私信进入客厅的入口，并在客厅放一个「放下夜宵」按钮和「回到私信」按钮。"
+                      )
+                    }
+                    className="rounded-md border border-[#e5e2da] bg-[#f9f8f5] px-2.5 py-1 text-[11px] text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
+                  >
+                    1. 新增客厅界面
+                  </button>
+                  <button
+                    type="button"
+                    disabled={proposing}
+                    onClick={() =>
+                      handlePropose(
+                        "局部调整客厅界面：把「放下夜宵」从底部按钮移到茶几桌面热区，并复用已有动作 action_put_midnight_snack。"
+                      )
+                    }
+                    className="rounded-md border border-[#e5e2da] bg-[#f9f8f5] px-2.5 py-1 text-[11px] text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
+                  >
+                    2. 局部改为桌面热区
+                  </button>
+                  <button
+                    type="button"
+                    disabled={proposing}
+                    onClick={() =>
+                      handlePropose(
+                        "新增一条独立世界书条目「直播间隐藏福利：室友专属免单券」，当玩家输入包含免单券或满崽请客时注入模型上下文。"
+                      )
+                    }
+                    className="rounded-md border border-[#e5e2da] bg-[#f9f8f5] px-2.5 py-1 text-[11px] text-[#171614] transition-colors duration-150 hover:border-[#d1cdc3] hover:bg-[#f2f0eb]"
+                  >
+                    3. 新增条件世界书
+                  </button>
+                </div>
 
-              <div className="flex flex-wrap gap-2 text-[11px]">
-                <button
-                  type="button"
-                  disabled={proposing}
-                  onClick={() => handlePropose("", "missing_action")}
-                  className="text-[#b91c1c] underline decoration-[#fecaca] underline-offset-4 hover:decoration-[#b91c1c]"
-                >
-                  模拟失败：缺失动作引用
-                </button>
-                <span className="text-[#d1cdc3]">·</span>
-                <button
-                  type="button"
-                  disabled={proposing}
-                  onClick={() => handlePropose("", "stale_draft")}
-                  className="text-[#a16207] underline decoration-[#fde68a] underline-offset-4 hover:decoration-[#a16207]"
-                >
-                  模拟失败：草稿版本冲突
-                </button>
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={proposing}
+                    onClick={() => handlePropose("", "missing_action")}
+                    className="text-[#b91c1c] underline decoration-[#fecaca] underline-offset-4 hover:decoration-[#b91c1c]"
+                  >
+                    模拟失败：缺失动作引用
+                  </button>
+                  <span className="text-[#d1cdc3]">·</span>
+                  <button
+                    type="button"
+                    disabled={proposing}
+                    onClick={() => handlePropose("", "stale_draft")}
+                    className="text-[#a16207] underline decoration-[#fde68a] underline-offset-4 hover:decoration-[#a16207]"
+                  >
+                    模拟失败：草稿版本冲突
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Prompt Input */}
             <div className="space-y-2">
@@ -900,7 +902,8 @@ export function EditorStudio({
                 rows={2}
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
-                placeholder="描述你想如何修改当前作品，例如：把「放下夜宵」移到茶几热区..."
+                aria-label="想让 AI 修改什么"
+                placeholder="例如：给主角加一段更轻松的开场白"
                 className="w-full resize-none rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
               />
               <div className="flex justify-end">
@@ -919,15 +922,15 @@ export function EditorStudio({
 
           {/* Proposal Review Area */}
           <div className="flex-1 overflow-y-auto p-4">
-            {proposals.length === 0 ? (
+            {visibleProposals.length === 0 ? (
               <p className="rounded-md bg-[#f9f8f5] p-4 text-xs leading-relaxed text-[#5c5952]">
-                输入修改需求或点击上方快捷指令，AI 助手将定位修改对象、输出结构化 Diff 与校验结果供您审核。
+                提案生成后，你可以查看修改内容，再决定是否应用。
               </p>
             ) : (
               <div className="space-y-4">
-                {proposals.length > 1 && (
+                {visibleProposals.length > 1 && (
                   <div className="flex gap-1 overflow-x-auto pb-1">
-                    {proposals.slice(0, 6).map((p, i) => (
+                    {visibleProposals.slice(0, 6).map((p, i) => (
                       <button
                         key={p.id}
                         type="button"
@@ -939,7 +942,7 @@ export function EditorStudio({
                             : "bg-[#f2f0eb] text-[#5c5952] hover:text-[#171614]"
                         )}
                       >
-                        #{proposals.length - i} · {p.status}
+                        #{visibleProposals.length - i} · {proposalStatusLabels[p.status]}
                       </button>
                     ))}
                   </div>
@@ -965,22 +968,26 @@ export function EditorStudio({
                                   : "text-[#a16207]"
                           )}
                         >
-                          {activeProposal.status}
+                          {proposalStatusLabels[activeProposal.status]}
                         </span>
                       </div>
-                      <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-[#8c887e]">
-                        <span>base rev #{activeProposal.baseDraftRevision}</span>
-                        {activeProposal.modelUsed && (
-                          <span>· {activeProposal.modelUsed}</span>
-                        )}
-                      </div>
-                      <p className="mt-2 text-xs leading-relaxed text-[#5c5952]">
-                        {activeProposal.payload.reasoning}
-                      </p>
+                      {reviewMode && (
+                        <>
+                          <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-[#8c887e]">
+                            <span>base rev #{activeProposal.baseDraftRevision}</span>
+                            {activeProposal.modelUsed && (
+                              <span>· {activeProposal.modelUsed}</span>
+                            )}
+                          </div>
+                          <p className="mt-2 text-xs leading-relaxed text-[#5c5952]">
+                            {activeProposal.payload.reasoning}
+                          </p>
+                        </>
+                      )}
                     </div>
 
                     {/* Reused Actions */}
-                    {(activeProposal.validation.reusedActions.length > 0 ||
+                    {reviewMode && (activeProposal.validation.reusedActions.length > 0 ||
                       activeProposal.payload.reusedActions.length > 0) && (
                       <div className="border-l-2 border-[#171614] pl-3 text-xs text-[#171614]">
                         <span className="text-[#5c5952]">复用已有动作：</span>
@@ -1001,59 +1008,59 @@ export function EditorStudio({
                     )}
 
                     {/* Validation Result */}
-                    {activeProposal.validation.valid ? (
-                      <div className="rounded-md border border-[#bbf7d0] bg-[#f0fdf4] px-3 py-2 text-xs text-[#15803d]">
-                        变更检查通过，可以直接应用
-                      </div>
-                    ) : (
+                    {!activeProposal.validation.valid && (
                       <div className="space-y-2 rounded-md border border-[#fecaca] bg-[#fef2f2] p-3 text-xs">
                         <div className="font-semibold text-[#b91c1c]">
-                          无法应用（{activeProposal.validation.issues.length} 项冲突或错误）
+                          无法应用（{activeProposal.validation.issues.length} 项问题）
                         </div>
                         {activeProposal.validation.issues.map((issue, idx) => (
                           <div
                             key={idx}
                             className="border-t border-[#fecaca] pt-2 text-[11px] leading-relaxed"
                           >
-                            <div className="font-medium text-[#171614]">{issue.message}</div>
-                            <div className="mt-0.5 text-[#5c5952]">
-                              建议：{issue.recoveryHint}
+                            <div className="font-medium text-[#171614]">
+                              {reviewMode ? issue.message : validationMessages[issue.code]}
                             </div>
+                            {reviewMode && <div className="mt-0.5 text-[#5c5952]">建议：{issue.recoveryHint}</div>}
                           </div>
                         ))}
                       </div>
                     )}
 
                     {/* Diffs */}
-                    <div>
-                      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c887e]">
-                        变更明细 ({activeProposal.validation.diffs.length})
+                    {activeProposal.validation.diffs.length > 0 && (
+                      <div>
+                        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c887e]">
+                          变更明细 ({activeProposal.validation.diffs.length})
+                        </div>
+                        <div className="divide-y divide-[#e5e2da] rounded-md border border-[#e5e2da]">
+                          {activeProposal.validation.diffs.map((d, idx) => (
+                            <div key={idx} className="p-2.5 text-xs text-[#171614]">
+                              {reviewMode ? d.description : describeChange(d)}
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="divide-y divide-[#e5e2da] rounded-md border border-[#e5e2da]">
-                        {activeProposal.validation.diffs.map((d, idx) => (
-                          <div key={idx} className="p-2.5 text-xs text-[#171614]">
-                            {d.description}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                    )}
 
                     {/* Action Buttons */}
                     {activeProposal.status !== "applied" &&
                       activeProposal.status !== "rejected" && (
                         <div className="flex flex-wrap items-center gap-2 border-t border-[#e5e2da] pt-3">
-                          <button
-                            type="button"
-                            disabled={draftBusy}
-                            onClick={() => handleApplyProposal(activeProposal, true)}
-                            className="flex-1 rounded-md bg-[#c2410c] px-3 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
-                          >
-                            {applyingId === activeProposal.id
-                              ? "校验并应用中..."
-                              : activeProposal.validation.valid
-                                ? "应用并发布新版本"
-                                : "尝试应用（演示拦截）"}
-                          </button>
+                          {(activeProposal.validation.valid || reviewMode) && (
+                            <button
+                              type="button"
+                              disabled={draftBusy}
+                              onClick={() => handleApplyProposal(activeProposal, true)}
+                              className="flex-1 rounded-md bg-[#c2410c] px-3 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
+                            >
+                              {applyingId === activeProposal.id
+                                ? "正在应用..."
+                                : activeProposal.validation.valid
+                                  ? "应用并发布新版本"
+                                  : "尝试应用（演示拦截）"}
+                            </button>
+                          )}
 
                           {!activeProposal.validation.valid && (
                             <button
@@ -1067,7 +1074,7 @@ export function EditorStudio({
                               }
                               className="rounded-md border border-[#171614] bg-white px-3 py-2 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb]"
                             >
-                              一键恢复重生成
+                              重新生成提案
                             </button>
                           )}
 

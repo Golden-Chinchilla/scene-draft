@@ -46,12 +46,11 @@ export async function POST(
     doc: currentDoc,
     instruction: effectiveInstruction,
     simulateFailure,
-    llmOverride: body.llmOverride,
   });
 
   if (!generated) {
     return NextResponse.json(
-      { error: "模型暂不可用，且没有适用于此指令的本地预设。请检查模型配置或使用预设修改。" },
+      { error: "AI 助手暂时无法生成这项修改，请稍后重试。" },
       { status: 503 }
     );
   }

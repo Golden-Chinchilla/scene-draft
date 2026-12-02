@@ -1,9 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
 import { setTimeout } from "node:timers/promises";
-import { createClient } from "@libsql/client";
-import { drizzle } from "drizzle-orm/libsql";
 import { eq } from "drizzle-orm";
+import { databaseScope, db, executeSchema, runDbTransaction } from "./driver";
 import * as schema from "./schema";
 import {
   DEFAULT_WORK_ID,
@@ -15,31 +12,9 @@ import {
   WORK_V3_FINAL,
 } from "./seed-data";
 
-const databaseUrl = process.env.DATABASE_URL || "file:./data/scene-draft.db";
-
-// Ensure directory exists for local SQLite file URLs
-if (databaseUrl.startsWith("file:")) {
-  const relPath = databaseUrl.replace(/^file:/, "");
-  const absPath = path.isAbsolute(relPath) ? relPath : path.resolve(process.cwd(), relPath);
-  fs.mkdirSync(path.dirname(absPath), { recursive: true });
-}
-
-const globalForDb = globalThis as unknown as {
-  __sceneDraftClient?: ReturnType<typeof createClient>;
-  __sceneDraftInitPromise?: Promise<void>;
-};
-
-export const client =
-  globalForDb.__sceneDraftClient ??
-  createClient({
-    url: databaseUrl,
-  });
-
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__sceneDraftClient = client;
-}
-
-export const db = drizzle(client, { schema });
+export { db };
+export const withDbTransaction: typeof runDbTransaction = (callback) =>
+  withDbWrite(() => runDbTransaction(callback));
 
 export async function withDbWrite<T>(write: () => PromiseLike<T>): Promise<T> {
   for (let attempt = 0; ; attempt++) {
@@ -60,7 +35,7 @@ export async function withDbWrite<T>(write: () => PromiseLike<T>): Promise<T> {
 }
 
 async function initTablesAndSeed() {
-  await client.executeMultiple(`
+  await executeSchema(`
     CREATE TABLE IF NOT EXISTS works (
       id TEXT PRIMARY KEY,
       slug TEXT NOT NULL UNIQUE,
@@ -122,6 +97,16 @@ async function initTablesAndSeed() {
       created_at TEXT NOT NULL
     );
 
+    CREATE INDEX IF NOT EXISTS session_messages_history_idx
+      ON session_messages (session_id, created_at, id);
+
+    CREATE TABLE IF NOT EXISTS session_memories (
+      session_id TEXT PRIMARY KEY,
+      summary TEXT NOT NULL,
+      last_message_at TEXT NOT NULL,
+      last_message_id TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS session_turn_traces (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL,
@@ -139,7 +124,7 @@ async function initTablesAndSeed() {
     );
   `);
 
-  await withDbWrite(() => db.transaction(async (tx) => {
+  await withDbTransaction(async (tx) => {
     const existing = await tx
       .select()
       .from(schema.works)
@@ -196,15 +181,20 @@ async function initTablesAndSeed() {
         },
       ]);
     }
-  }));
+  });
 }
 
+const initialization = new WeakMap<object, Promise<void>>();
+
 export async function ensureDbReady() {
-  if (!globalForDb.__sceneDraftInitPromise) {
-    globalForDb.__sceneDraftInitPromise = initTablesAndSeed().catch((error) => {
-      globalForDb.__sceneDraftInitPromise = undefined;
+  const scope = databaseScope();
+  let pending = initialization.get(scope);
+  if (!pending) {
+    pending = initTablesAndSeed().catch((error) => {
+      initialization.delete(scope);
       throw error;
     });
+    initialization.set(scope, pending);
   }
-  await globalForDb.__sceneDraftInitPromise;
+  await pending;
 }

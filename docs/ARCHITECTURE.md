@@ -10,6 +10,7 @@
 | **可玩版本（不可变快照）** | `work_versions` | **只追加、永不覆盖（Immutable Snapshot）**。任何编辑失败或后续改动都不会影响已发布版本的可玩性。 |
 | **Agent 修改提案** | `agent_proposals` | 记录指令、`baseDraftRevision`、结构化 `PatchOperation[]` 与校验报告；必须经创作者确认且再次通过服务端校验后才写入草稿。 |
 | **游玩会话与状态** | `play_sessions`、`session_messages` | 运行时按 `versionId` 只读加载作品快照，独立管理 `currentPageId`、游玩状态 `stateJson` 与消息/场景事件历史。 |
+| **会话摘要** | `session_memories` | 每个会话的滚动摘要及最后处理的原始消息位置，与角色回复在同一事务中写入。 |
 | **上下文审计追踪** | `session_turn_traces` | 记录每轮对话实际送入大模型的 `systemPrompt`、`messages`、游玩状态快照与每条世界书的命中/未命中原因。 |
 
 ### WorkDocument 关键建模
@@ -76,3 +77,11 @@ sequenceDiagram
    - `src/lib/schema/work.ts`：在 `PageDefinitionSchema` 判别联合中增加 `LiveStreamPageSchema`。
    - `src/lib/engine/patch.ts`：按需补充新布局的引用完整性校验规则。
    - `src/components/mobile/MobileWorkPlayer.tsx`：新增对应的 `LiveStreamRenderer` 渲染分支。
+
+
+## 长对话上下文
+
+- 每轮保留当前输入、角色设定和当前场景状态。最多选取 18 条最近消息，并按整轮输入预算进一步限制长度。输入长度按 UTF-8 字节做跨模型保守估算。
+- 有至少 8 条消息离开近期窗口时，按顺序取最多 12 条更新会话摘要。模型超时或不可用时，以原文摘录延续摘要进度。原始消息保留在数据库中。
+- 从当前消息中分词，在同一会话的旧消息里按关键词匹配得分召回最多 4 条原文。近期消息、摘要和召回记录分别进入提示词。世界书继续独立按关键词和状态条件触发，匹配时按优先级在预算内注入。
+- 验收视图能查看实际拼装的提示词。新建会话和切换版本使用各自的记忆记录。

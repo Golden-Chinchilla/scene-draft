@@ -2,8 +2,75 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { WORK_V1_INITIAL, WORK_V2_UI_MODIFIED, WORK_V3_FINAL } from "../src/db/seed-data.ts";
 import { validateAndPreviewPatch, validateWorkDocument } from "../src/lib/engine/patch.ts";
+import { generateAgentProposal } from "../src/lib/engine/agent.ts";
 import { evaluateLorebook } from "../src/lib/engine/lorebook.ts";
-import { buildTurnContext, executeWorkAction, getInitialWorkState } from "../src/lib/engine/runtime.ts";
+import { buildTurnContext, executeWorkAction, getInitialWorkState, type SessionMessageRecord } from "../src/lib/engine/runtime.ts";
+import { budgetUnits, fallbackSummary, INPUT_BUDGET, MAX_PLAYER_INPUT, recallTerms, SUMMARY_BUDGET } from "../src/lib/engine/conversation-memory.ts";
+
+test("Agent requests JSON mode and validates proposals locally", async (t) => {
+  const proposal = {
+    summary: "修改角色名",
+    reasoning: "只修改指定字段",
+    targetScope: ["character.name"],
+    operations: [{ op: "update_character", patch: { name: "小雅" } }],
+  };
+  const modelEnv = {
+    LLM_API_KEY: "test-key",
+    LLM_BASE_URL: "https://test.invalid/v1",
+    AGENT_MODEL: "openai/gpt-4o-mini",
+  };
+  for (const [name, value] of Object.entries(modelEnv)) {
+    const previous = process.env[name];
+    process.env[name] = value;
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    });
+  }
+
+  const requests: unknown[] = [];
+  const responses = [proposal, { ...proposal, operations: [] }];
+  t.mock.method(globalThis, "fetch", async (url: string, request: RequestInit) => {
+    const body = JSON.parse(request.body as string);
+    requests.push({
+      url,
+      authorization: new Headers(request.headers).get("authorization"),
+      model: body.model,
+      format: body.response_format,
+    });
+    return Response.json({
+      id: "test-proposal",
+      created: 0,
+      model: "openai/gpt-4o-mini",
+      choices: [{
+        index: 0,
+        finish_reason: "stop",
+        message: { role: "assistant", content: JSON.stringify(responses.shift()) },
+      }],
+    });
+  });
+
+  const input = {
+    doc: WORK_V1_INITIAL,
+    instruction: "将角色名字改成小雅",
+  };
+  const valid = await generateAgentProposal(input);
+  const invalid = await generateAgentProposal(input);
+
+  assert.equal(requests.length, 2);
+  for (const request of requests) {
+    assert.deepEqual(request, {
+      url: "https://test.invalid/v1/chat/completions",
+      authorization: "Bearer test-key",
+      model: "openai/gpt-4o-mini",
+      format: { type: "json_object" },
+    });
+  }
+  assert.equal(valid?.mode, "live_llm");
+  assert.deepEqual(valid.payload.operations, proposal.operations);
+  assert.deepEqual(valid.payload.reusedActions, []);
+  assert.equal(invalid, null);
+});
 
 test("Patch engine: local UI edit reuses existing action without mutating action definition", () => {
   const result = validateAndPreviewPatch({
@@ -164,4 +231,64 @@ test("Runtime engine: living room action updates state and flows into next DM tu
   assert.ok(ctx.systemPrompt.includes("微辣小龙虾拌面"));
   assert.ok(ctx.injectedLorebookIds.includes("lore_secret_coupon"));
   assert.ok(ctx.messages.some((m) => m.content.includes("[场景事件通知]")));
+});
+
+
+test("Long conversations include bounded recent history, summaries, and relevant original excerpts", () => {
+  const history: SessionMessageRecord[] = Array.from({ length: 24 }, (_, index) => ({
+    id: `history_${index}`,
+    sender: index % 2 ? "character" : "player",
+    content: index === 0 ? "很长的铺垫".repeat(1000) + "紫色雨伞的编号是 A17。" : `聊天 ${index}`,
+    pageId: "page_dm",
+    timestampLabel: "23:45",
+    createdAt: new Date(index).toISOString(),
+  }));
+  const userMessage = "你还记得之前那把紫色雨伞吗？顺便问一下免单券。";
+  assert.ok(recallTerms(userMessage).includes("雨伞"));
+  const result = buildTurnContext({
+    work: WORK_V3_FINAL,
+    history,
+    recalled: [history[0], history.at(-1)!],
+    summary: "玩家说下周要搬家。",
+    gameplayState: getInitialWorkState(WORK_V3_FINAL),
+    userMessage,
+  });
+  assert.equal(result.historyTurnCount, 18);
+  assert.equal(result.messages.at(-1)?.content, userMessage);
+  assert.deepEqual(result.recalledMessageIds, ["history_0"]);
+  assert.match(result.systemPrompt, /玩家说下周要搬家/);
+  assert.match(result.systemPrompt, /紫色雨伞的编号是 A17/);
+  assert.ok(!result.messages.some(({ content }) => content.includes("很长的铺垫")));
+  assert.ok(result.injectedLorebookIds.includes("lore_secret_coupon"));
+});
+
+test("Long user messages and oversized lorebook content respect the input budget", () => {
+  const work = structuredClone(WORK_V3_FINAL);
+  work.character.persona = "人设".repeat(10_000);
+  work.lorebook[0].content = "世界书".repeat(10_000);
+  const input = {
+    work,
+    history: [],
+    summary: "摘要".repeat(10_000),
+    gameplayState: getInitialWorkState(work),
+    userMessage: "房租" + "字".repeat(Math.floor((MAX_PLAYER_INPUT - 6) / 3)),
+  };
+  const result = buildTurnContext(input);
+  assert.ok(result.inputUnits <= INPUT_BUDGET);
+  assert.equal(result.messages.at(-1)?.content, input.userMessage);
+  assert.ok(result.lorebookEvaluations.some((entry) => entry.entryId === work.lorebook[0].id && entry.matched));
+  assert.ok(!result.injectedLorebookIds.includes(work.lorebook[0].id));
+  assert.throws(() => buildTurnContext({ ...input, userMessage: input.userMessage + "字" }), RangeError);
+});
+
+test("Summary fallback preserves excerpts within the summary budget", () => {
+  const batch: SessionMessageRecord[] = Array.from({ length: 12 }, (_, index) => ({
+    id: String(index), sender: "player", content: `约定 ${index}。 ` + "对话".repeat(200),
+    pageId: "page_dm", timestampLabel: "23:45", createdAt: new Date(index).toISOString(),
+  }));
+  const summary = fallbackSummary("先前的约定", batch);
+  assert.ok(budgetUnits(summary) <= SUMMARY_BUDGET);
+  assert.match(summary, /先前的约定/);
+  assert.match(summary, /约定 0/);
+  assert.match(summary, /约定 11/);
 });

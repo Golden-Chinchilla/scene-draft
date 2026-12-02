@@ -1,10 +1,13 @@
 import { generateObject } from "ai";
-import { getLanguageModel, type LlmRuntimeOverride } from "@/lib/llm/client";
+import { getLanguageModel } from "../llm/client.ts";
 import {
   type AgentProposalPayload,
   AgentProposalPayloadSchema,
-} from "@/lib/schema/patch";
-import { type WorkDocument } from "@/lib/schema/work";
+  PatchOperationSchema,
+} from "../schema/patch.ts";
+import { type WorkDocument } from "../schema/work.ts";
+
+const patchOperationNames = PatchOperationSchema.options.map((option) => option.shape.op.value).join("、");
 
 export type SimulateFailureMode = "none" | "missing_action" | "stale_draft";
 
@@ -293,13 +296,12 @@ export async function generateAgentProposal(params: {
   doc: WorkDocument;
   instruction: string;
   simulateFailure?: SimulateFailureMode;
-  llmOverride?: LlmRuntimeOverride;
 }): Promise<{
   payload: AgentProposalPayload;
   mode: "live_llm" | "local_rule_fallback" | "simulated_failure";
   modelUsed: string;
 } | null> {
-  const { doc, instruction, simulateFailure = "none", llmOverride } = params;
+  const { doc, instruction, simulateFailure = "none" } = params;
 
   if (simulateFailure !== "none") {
     return {
@@ -309,7 +311,7 @@ export async function generateAgentProposal(params: {
     };
   }
 
-  const llm = getLanguageModel(llmOverride, "agent");
+  const llm = getLanguageModel("agent");
   if (!llm) {
     const payload = buildDeterministicFallbackProposal(doc, instruction);
     return payload && {
@@ -322,11 +324,13 @@ export async function generateAgentProposal(params: {
   const systemPrompt = [
     "你是「Agentic 互动作品编辑器」的 AI 修改助手。",
     "你的任务是根据当前作品的 JSON 定义和创作者指令，精准定位需要修改的对象，输出结构化的 PatchOperation 列表。",
+    `operations 中的 op 必须使用以下名称之一：${patchOperationNames}。禁止使用通用 JSON Patch 操作，也不要把字段名拼进 op。`,
+    `例如只修改角色名字时，operations 应为 [{"op":"update_character","patch":{"name":"新名字"}}]。`,
     "核心约束：",
     "1. 只输出最小必要变更（operations），不要重写无关部分。",
     "2. 如果创作者要求局部调整 UI 入口（例如把按钮改成桌面热区），必须复用 work.actions 中已有的 actionId，并将复用的 ID 列入 reusedActions，同时用 remove_scene_element 移除旧按钮、upsert_scene_element 添加热区。",
-    "3. 新增客厅场景时，使用 backgroundImage: '/assets/scene-living-room.jpg'，同时补齐私信页进入客厅的 quickAction、客厅返回私信的按钮，以及对应 actions。",
-    "4. 所有 UI 引用的 actionId 必须存在于当前 work.actions 或本次 operations 的 upsert_action 中。",
+    "3. 新增客厅场景时，使用 backgroundImage: '/assets/scene-living-room.jpg'。私信入口、放下夜宵、返回私信各绑定一个动作，首次定义放下夜宵动作时用 action_put_midnight_snack。已有动作可以复用，缺失的动作必须在同一提案里分别用 upsert_action 定义。",
+    "4. 返回前逐项检查本提案新增或修改页面上的 actionId。每个 ID 都必须精确匹配当前 work.actions 的键或本提案的 upsert_action.action.id。所有 navigate.targetPageId 都必须指向已有页面或本提案新增的页面。",
     "5. 新增世界书条目时，必须定义清晰的 trigger.mode 和 trigger.keywords（若为关键词模式）。",
   ].join("\n");
 
@@ -338,10 +342,11 @@ export async function generateAgentProposal(params: {
   try {
     const result = await generateObject({
       model: llm.model,
+      // Send JSON mode to the provider and validate the full proposal locally.
+      mode: "json",
       schema: AgentProposalPayloadSchema,
       system: systemPrompt,
       prompt: userPrompt,
-      temperature: 0.2,
     });
 
     return {

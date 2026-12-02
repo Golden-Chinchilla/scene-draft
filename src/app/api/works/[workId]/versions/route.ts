@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { ensureDbReady, withDbTransaction } from "@/db";
 import { workDrafts, works, workVersions } from "@/db/schema";
 import { validateWorkDocument } from "@/lib/engine/patch";
 import { createId } from "@/lib/utils";
@@ -13,7 +13,7 @@ export async function POST(
   const { workId } = await context.params;
   const body = (await req.json().catch(() => null)) ?? {};
 
-  return withDbWrite(() => db.transaction(async (tx) => {
+  return withDbTransaction(async (tx) => {
     const [draft] = await tx
       .select()
       .from(workDrafts)
@@ -46,9 +46,9 @@ export async function POST(
     const label =
       typeof body.label === "string" && body.label.trim().length > 0
         ? body.label.trim()
-        : `v${nextVersionNumber} · 快照版本`;
+        : `版本 ${nextVersionNumber}`;
     const changeSummary =
-      typeof body.changeSummary === "string" ? body.changeSummary.trim() : "手动发布可玩版本快照";
+      typeof body.changeSummary === "string" ? body.changeSummary.trim() : "发布当前草稿";
 
     await tx.insert(workVersions).values({
       id: versionId,
@@ -82,5 +82,5 @@ export async function POST(
       },
       { status: 201 }
     );
-  }));
+  });
 }

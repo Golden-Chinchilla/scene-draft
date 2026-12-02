@@ -1,14 +1,9 @@
 import { createOpenAI } from "@ai-sdk/openai";
 
-export type LlmRuntimeOverride = {
-  apiKey?: string;
-  baseURL?: string;
-  model?: string;
-};
+type ModelPurpose = "chat" | "agent";
 
-export function resolveLlmConfig(override?: LlmRuntimeOverride, purpose: "chat" | "agent" = "chat") {
-  const localKey = typeof override?.apiKey === "string" ? override.apiKey.trim() : "";
-  const apiKey = localKey || (
+export function resolveLlmConfig(purpose: ModelPurpose = "chat") {
+  const apiKey = (
     process.env.LLM_API_KEY ||
     process.env.AI_GATEWAY_API_KEY ||
     process.env.OPENAI_API_KEY ||
@@ -17,16 +12,10 @@ export function resolveLlmConfig(override?: LlmRuntimeOverride, purpose: "chat" 
   const defaultUrl = apiKey.startsWith("vck_")
     ? "https://ai-gateway.vercel.sh/v1"
     : "https://api.openai.com/v1";
-  // Keep a browser-supplied endpoint paired with its browser-supplied key.
-  const baseURL = localKey
-    ? (typeof override?.baseURL === "string" && override.baseURL.trim()) || defaultUrl
-    : (process.env.LLM_BASE_URL || process.env.OPENAI_BASE_URL || "").trim() || defaultUrl;
+  const baseURL = (process.env.LLM_BASE_URL || process.env.OPENAI_BASE_URL || "").trim() || defaultUrl;
   const isGateway = baseURL.startsWith("https://ai-gateway.vercel.sh/");
-  const defaultModel =
-    isGateway ? "openai/gpt-4o-mini" : "gpt-4o-mini";
-  const configuredModel = localKey
-    ? (typeof override?.model === "string" ? override.model : "")
-    : (purpose === "agent" && process.env.AGENT_MODEL) || process.env.LLM_MODEL || "";
+  const defaultModel = isGateway ? "openai/gpt-4o-mini" : "gpt-4o-mini";
+  const configuredModel = (purpose === "agent" && process.env.AGENT_MODEL) || process.env.LLM_MODEL || "";
   const model = configuredModel.trim() || defaultModel;
 
   return {
@@ -37,8 +26,8 @@ export function resolveLlmConfig(override?: LlmRuntimeOverride, purpose: "chat" 
   };
 }
 
-export function getLanguageModel(override?: LlmRuntimeOverride, purpose: "chat" | "agent" = "chat") {
-  const cfg = resolveLlmConfig(override, purpose);
+export function getLanguageModel(purpose: ModelPurpose = "chat") {
+  const cfg = resolveLlmConfig(purpose);
   if (!cfg.configured) {
     return null;
   }
@@ -48,7 +37,7 @@ export function getLanguageModel(override?: LlmRuntimeOverride, purpose: "chat" 
     compatibility: "compatible",
   });
   return {
-    model: provider.chat(cfg.model),
+    model: provider.chat(cfg.model, purpose === "agent" ? { structuredOutputs: false } : undefined),
     config: {
       baseURL: cfg.baseURL,
       model: cfg.model,

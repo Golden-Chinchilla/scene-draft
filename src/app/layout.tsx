@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SceneDraft · Agentic 互动作品编辑器",
-  description: "面向 AI 互动叙事作品的结构化 Agentic 编辑器与移动端玩家运行时",
+  title: "SceneDraft · 互动故事编辑器",
+  description: "创作、发布和试玩 AI 互动故事。",
 };
 
 export default function RootLayout({

@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "scene-draft",
+  "main": "cloudflare-worker.js",
+  "compatibility_date": "2026-08-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+    "run_worker_first": ["/submission/scenedraft-demo.mp4"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SCENE_DRAFT_DB", "class_name": "SceneDraftDatabase" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SceneDraftDatabase"] }
+  ],
+  "preview_urls": false
+}

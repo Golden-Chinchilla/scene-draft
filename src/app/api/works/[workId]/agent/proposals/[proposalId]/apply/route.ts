@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { ensureDbReady, withDbTransaction } from "@/db";
 import { agentProposals, workDrafts, works, workVersions } from "@/db/schema";
 import { validateAndPreviewPatch } from "@/lib/engine/patch";
 import { type AgentProposalPayload } from "@/lib/schema/patch";
@@ -16,7 +16,7 @@ export async function POST(
   const body = (await req.json().catch(() => null)) ?? {};
   const publishVersion = body.publishVersion !== false;
 
-  return withDbWrite(() => db.transaction(async (tx) => {
+  return withDbTransaction(async (tx) => {
     const [proposal] = await tx
       .select()
       .from(agentProposals)
@@ -154,5 +154,5 @@ export async function POST(
       },
       publishedVersion,
     });
-  }));
+  });
 }

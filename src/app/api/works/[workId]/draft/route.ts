@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { ensureDbReady, withDbTransaction } from "@/db";
 import { workDrafts, works, workVersions } from "@/db/schema";
 import { validateWorkDocument } from "@/lib/engine/patch";
 
@@ -12,7 +12,7 @@ export async function PUT(
   const { workId } = await context.params;
   const body = (await req.json().catch(() => null)) ?? {};
 
-  return withDbWrite(() => db.transaction(async (tx) => {
+  return withDbTransaction(async (tx) => {
     const [draft] = await tx
       .select()
       .from(workDrafts)
@@ -83,5 +83,5 @@ export async function PUT(
         updatedAt: now,
       },
     });
-  }));
+  });
 }

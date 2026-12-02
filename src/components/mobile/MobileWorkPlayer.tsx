@@ -1,9 +1,12 @@
 "use client";
 
+import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
+  Info,
   Loader2,
   MessageCircle,
   Send,
@@ -44,6 +47,7 @@ export function MobileWorkPlayer({
   actionBusy = false,
   toastMessage,
   previewOnly = false,
+  previewPlayHref,
   highlightElementId,
   fullScreenOnMobile = false,
 }: {
@@ -57,6 +61,7 @@ export function MobileWorkPlayer({
   actionBusy?: boolean;
   toastMessage?: string | null;
   previewOnly?: boolean;
+  previewPlayHref?: string;
   highlightElementId?: string | null;
   fullScreenOnMobile?: boolean;
 }) {
@@ -87,17 +92,6 @@ export function MobileWorkPlayer({
           : "h-[680px] w-full max-w-[375px] rounded-[28px] border border-[#26282e] shadow-md"
       )}
     >
-      {/* Subtle Desktop Device Status Bar */}
-      <div
-        className={cn(
-          "z-20 h-7 shrink-0 items-center justify-between bg-[#121316] px-5 font-mono text-[11px] text-[#8c8a84]",
-          fullScreenOnMobile ? "hidden lg:flex" : "flex"
-        )}
-      >
-        <span>23:44</span>
-        <span className="text-[10px]">5G · 94%</span>
-      </div>
-
       {/* Toast Notification */}
       {toastMessage && (
         <div className="pointer-events-none absolute inset-x-4 top-10 z-40 flex justify-center">
@@ -121,6 +115,7 @@ export function MobileWorkPlayer({
           actionBusy={actionBusy}
           onExecuteAction={onExecuteAction}
           previewOnly={previewOnly}
+          previewPlayHref={previewPlayHref}
         />
       ) : (
         <InteractiveSceneRenderer
@@ -149,6 +144,7 @@ function DmChatRenderer({
   actionBusy,
   onExecuteAction,
   previewOnly,
+  previewPlayHref,
 }: {
   work: WorkDocument;
   page: DmChatPage;
@@ -162,6 +158,7 @@ function DmChatRenderer({
   actionBusy: boolean;
   onExecuteAction: (actionId: string) => void;
   previewOnly: boolean;
+  previewPlayHref?: string;
 }) {
   const affection = gameplayState.affection;
   const visibleQuickActions = page.quickActions.filter((qa) =>
@@ -282,29 +279,44 @@ function DmChatRenderer({
         )}
       </div>
 
-      {/* Input Bar */}
-      <form
-        onSubmit={handleSubmit}
-        className="flex shrink-0 items-center gap-2 border-t border-[#24262c] bg-[#16181c] px-3 py-2.5"
-      >
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          disabled={previewOnly || sending}
-          placeholder={
-            previewOnly ? "预览模式（点右上角「试玩」发消息）" : "发送私信..."
-          }
-          className="flex-1 rounded-md border border-[#2a2d34] bg-[#121316] px-3 py-2 text-xs text-[#f3f2ee] placeholder:text-[#7a7872] outline-none transition-colors duration-150 focus:border-[#525663] disabled:opacity-60"
-        />
-        <button
-          type="submit"
-          disabled={previewOnly || sending || !input.trim()}
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#c2410c] text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
+      {previewOnly ? (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#24262c] bg-[#16181c] px-3 py-3">
+          <p className="text-xs leading-relaxed text-[#b4b0a8]">
+            {previewPlayHref ? "试玩已发布版本即可发消息" : "发布版本后即可试玩和发消息"}
+          </p>
+          {previewPlayHref && (
+            <Link
+              href={previewPlayHref}
+              className="inline-flex min-h-9 shrink-0 items-center rounded-md bg-[#c2410c] px-3 text-xs font-medium text-white transition-colors hover:bg-[#9a3412] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              去试玩
+            </Link>
+          )}
+        </div>
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          className="flex shrink-0 items-center gap-2 border-t border-[#24262c] bg-[#16181c] px-3 py-2.5"
         >
-          <Send className="h-3.5 w-3.5" />
-        </button>
-      </form>
+          <input
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            disabled={sending}
+            aria-label="私信内容"
+            placeholder="发送私信..."
+            className="min-w-0 flex-1 rounded-md border border-[#2a2d34] bg-[#121316] px-3 py-2 text-xs text-[#f3f2ee] placeholder:text-[#7a7872] outline-none transition-colors duration-150 focus:border-[#525663] disabled:opacity-60"
+          />
+          <button
+            type="submit"
+            disabled={sending || !input.trim()}
+            aria-label="发送私信"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#c2410c] text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
+          >
+            <Send className="h-3.5 w-3.5" />
+          </button>
+        </form>
+      )}
     </div>
   );
 }
@@ -336,6 +348,8 @@ function InteractiveSceneRenderer({
     (el): el is Extract<(typeof page.elements)[number], { kind: "status_badge" }> =>
       el.kind === "status_badge"
   );
+  const hasSnackArtwork = page.backgroundImage === "/assets/scene-living-room.jpg";
+  const showMidnightSnack = hasSnackArtwork && gameplayState.snack_delivered === true;
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#121316]">
@@ -345,17 +359,51 @@ function InteractiveSceneRenderer({
         alt={page.title}
         className="absolute inset-0 h-full w-full object-cover"
       />
+      {hasSnackArtwork && (
+        <div aria-hidden={!showMidnightSnack} className="pointer-events-none absolute inset-0 [container-type:size]">
+          {/* Match the living room artwork's 768 × 1376 crop. */}
+          <div className="absolute left-1/2 top-1/2 aspect-[24/43] w-[max(100cqw,calc(100cqh*24/43))] -translate-x-1/2 -translate-y-1/2">
+            <Image
+              src="/assets/scene-midnight-snack.webp"
+              alt="茶几上的小龙虾拌面和冰可乐"
+              width={512}
+              height={297}
+              loading="eager"
+              className={cn(
+                "absolute bottom-[20%] left-[54%] h-auto w-[37%] origin-bottom -translate-x-1/2 motion-safe:transition-[opacity,translate,scale] motion-safe:duration-350 motion-safe:ease-out",
+                showMidnightSnack
+                  ? "opacity-100"
+                  : "opacity-0 motion-safe:-translate-y-1.5 motion-safe:scale-[.97]"
+              )}
+            />
+          </div>
+        </div>
+      )}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/75" />
 
       {/* Top Overlay Header + Status Badges */}
-      <div className="relative z-10 flex items-start justify-between px-4 pt-3">
-        <div>
+      <div className="pointer-events-none relative z-30 flex items-start justify-between gap-2 px-4 pt-3">
+        <div className="min-w-0">
           <span className="font-mono text-[11px] text-white/80">
             {page.ambientTag}
           </span>
-          <h3 className="mt-0.5 text-sm font-semibold text-white">
-            {page.title}
-          </h3>
+          <div className="mt-0.5 flex items-center gap-1.5">
+            <h3 className="text-sm font-semibold text-white">{page.title}</h3>
+            {page.subtitle && (
+              <details key={page.id} className="pointer-events-auto shrink-0">
+                <summary
+                  aria-label="场景描述"
+                  title="场景描述"
+                  className="flex h-7 w-7 cursor-pointer list-none items-center justify-center rounded-full text-white/80 hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden"
+                >
+                  <Info aria-hidden="true" className="h-4 w-4" />
+                </summary>
+                <p className="absolute inset-x-4 top-full mt-2 max-h-32 overflow-auto rounded-md border border-white/15 bg-black/85 px-3 py-2.5 text-xs leading-relaxed text-white/95">
+                  {page.subtitle}
+                </p>
+              </details>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-col items-end gap-1.5">
@@ -387,6 +435,7 @@ function InteractiveSceneRenderer({
           const isCompleted = Boolean(
             action?.onceStateKey && gameplayState[action.onceStateKey] === true
           );
+          const hasPlacedArtwork = showMidnightSnack && hs.actionId === "action_put_midnight_snack";
           const isHighlighted = highlightElementId === hs.id;
 
           return (
@@ -394,6 +443,7 @@ function InteractiveSceneRenderer({
               key={hs.id}
               type="button"
               disabled={actionBusy}
+              aria-label={hasPlacedArtwork ? `${hs.label}（已放置）` : undefined}
               onClick={() => onExecuteAction(hs.actionId)}
               style={{
                 left: `${hs.rect.x}%`,
@@ -403,21 +453,25 @@ function InteractiveSceneRenderer({
               }}
               className={cn(
                 "pointer-events-auto absolute flex flex-col items-center justify-center rounded-lg border transition-colors duration-150",
-                isCompleted
-                  ? "border-[#22c55e]/70 bg-black/45 text-white"
-                  : "border-white/75 bg-black/35 text-white hover:bg-black/50",
+                hasPlacedArtwork
+                  ? "border-transparent bg-transparent focus-visible:outline-2 focus-visible:outline-white"
+                  : isCompleted
+                    ? "border-[#22c55e]/70 bg-black/45 text-white"
+                    : "border-white/75 bg-black/35 text-white hover:bg-black/50",
                 isHighlighted && "ring-2 ring-[#c2410c]"
               )}
             >
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-black/80 px-2.5 py-1 text-xs font-medium text-white">
-                {isCompleted ? (
-                  <Check className="h-3.5 w-3.5 text-[#22c55e]" />
-                ) : (
-                  <Utensils className="h-3.5 w-3.5 text-white/90" />
-                )}
-                <span>{isCompleted ? `${hs.label}（已放置）` : hs.label}</span>
-              </span>
-              {hs.hint && !isCompleted && (
+              {!hasPlacedArtwork && (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-black/80 px-2.5 py-1 text-xs font-medium text-white">
+                  {isCompleted ? (
+                    <Check className="h-3.5 w-3.5 text-[#22c55e]" />
+                  ) : (
+                    <Utensils className="h-3.5 w-3.5 text-white/90" />
+                  )}
+                  <span>{isCompleted ? `${hs.label}（已放置）` : hs.label}</span>
+                </span>
+              )}
+              {hs.hint && !isCompleted && !hasPlacedArtwork && (
                 <span className="mt-1 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white/85">
                   {hs.hint}
                 </span>
@@ -429,14 +483,8 @@ function InteractiveSceneRenderer({
 
       <div className="flex-1" />
 
-      {/* Bottom Caption + Action Bar */}
-      <div className="relative z-20 space-y-2 px-4 pb-4">
-        {page.subtitle && (
-          <p className="rounded-md border border-white/10 bg-black/60 px-3 py-2 text-xs leading-relaxed text-white/90 backdrop-blur-sm">
-            {page.subtitle}
-          </p>
-        )}
-
+      {/* Bottom Action Bar */}
+      <div className="pointer-events-none relative z-20 px-4 pb-4">
         <div className="flex flex-col gap-2">
           {buttons.map((btn) => {
             const action = work.actions[btn.actionId];
@@ -452,7 +500,7 @@ function InteractiveSceneRenderer({
                 disabled={actionBusy}
                 onClick={() => onExecuteAction(btn.actionId)}
                 className={cn(
-                  "flex w-full items-center justify-between rounded-md px-3.5 py-2.5 text-left text-xs font-medium transition-colors duration-150 disabled:opacity-50",
+                  "pointer-events-auto flex w-full items-center justify-between rounded-md px-3.5 py-2.5 text-left text-xs font-medium transition-colors duration-150 disabled:opacity-50",
                   btn.style === "primary"
                     ? isCompleted
                       ? "border border-[#22c55e]/50 bg-[#15803d] text-white"

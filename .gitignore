@@ -9,3 +9,7 @@ data/
 *.tsbuildinfo
 next-env.d.ts
 /docs/agentic-editor.pdf
+.open-next/
+.wrangler/
+.dev.vars
+.dev.vars.*

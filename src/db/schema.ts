@@ -1,4 +1,4 @@
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const works = sqliteTable("works", {
   id: text("id").primaryKey(),
@@ -59,6 +59,15 @@ export const sessionMessages = sqliteTable("session_messages", {
   pageId: text("page_id").notNull(),
   timestampLabel: text("timestamp_label").notNull(),
   createdAt: text("created_at").notNull(),
+}, (table) => [
+  index("session_messages_history_idx").on(table.sessionId, table.createdAt, table.id),
+]);
+
+export const sessionMemories = sqliteTable("session_memories", {
+  sessionId: text("session_id").primaryKey(),
+  summary: text("summary").notNull(),
+  lastMessageAt: text("last_message_at").notNull(),
+  lastMessageId: text("last_message_id").notNull(),
 });
 
 export const sessionTurnTraces = sqliteTable("session_turn_traces", {

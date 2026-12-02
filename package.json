@@ -7,6 +7,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "build:cloudflare": "node scripts/build-cloudflare.mjs",
+    "preview:cloudflare": "pnpm build:cloudflare && CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev",
+    "deploy:cloudflare": "pnpm build:cloudflare && wrangler deploy",
     "lint": "eslint src tests",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/engine.test.ts"
@@ -26,13 +29,16 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
+    "@opennextjs/cloudflare": "1.20.19",
     "@tailwindcss/postcss": "^4.1.7",
     "@types/node": "^22.15.18",
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.5",
     "eslint": "^9.39.5",
     "eslint-config-next": "15.5.29",
+    "rclone.js": "^0.6.6",
     "tailwindcss": "^4.1.7",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "wrangler": "4.169.1"
   }
 }

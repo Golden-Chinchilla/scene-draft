@@ -2,15 +2,16 @@ import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db, ensureDbReady } from "@/db";
 import { workVersions } from "@/db/schema";
-import { resolveLlmConfig } from "@/lib/llm/client";
 import { PlayWorkspace } from "@/components/player/PlayWorkspace";
 
 export const dynamic = "force-dynamic";
 
 export default async function PlayVersionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ versionId: string }>;
+  searchParams: Promise<{ review?: string | string[] }>;
 }) {
   await ensureDbReady();
   const { versionId } = await params;
@@ -36,15 +37,14 @@ export default async function PlayVersionPage({
     .where(eq(workVersions.workId, version.workId))
     .orderBy(workVersions.versionNumber);
 
-  const llmConfig = resolveLlmConfig();
+  const reviewMode = (await searchParams).review === "1";
 
   return (
     <PlayWorkspace
+      reviewMode={reviewMode}
       initialVersionId={version.id}
       workId={version.workId}
       versions={allVersions}
-      serverLlmConfigured={llmConfig.configured}
-      serverLlmModel={llmConfig.model}
     />
   );
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { asc, desc, eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { ensureDbReady, withDbTransaction } from "@/db";
 import { playSessions, sessionMessages, workVersions } from "@/db/schema";
 import { executeWorkAction } from "@/lib/engine/runtime";
 import { evaluateStateCondition } from "@/lib/engine/lorebook";
@@ -16,7 +16,7 @@ export async function POST(
   const body = (await req.json().catch(() => null)) ?? {};
   const actionId = typeof body.actionId === "string" ? body.actionId : "";
 
-  return withDbWrite(() => db.transaction(async (tx) => {
+  return withDbTransaction(async (tx) => {
     const [session] = await tx
       .select()
       .from(playSessions)
@@ -114,5 +114,5 @@ export async function POST(
       },
       messages,
     });
-  }));
+  });
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { ensureDbReady, withDbTransaction } from "@/db";
 import { agentProposals } from "@/db/schema";
 
 export async function POST(
@@ -10,7 +10,7 @@ export async function POST(
   await ensureDbReady();
   const { workId, proposalId } = await context.params;
 
-  return withDbWrite(() => db.transaction(async (tx) => {
+  return withDbTransaction(async (tx) => {
     const [proposal] = await tx
       .select()
       .from(agentProposals)
@@ -31,5 +31,5 @@ export async function POST(
       .where(eq(agentProposals.id, proposalId));
 
     return NextResponse.json({ ok: true });
-  }));
+  });
 }

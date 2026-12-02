@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { desc } from "drizzle-orm";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { db, ensureDbReady } from "@/db";
 import { works, workVersions } from "@/db/schema";
-import { resolveLlmConfig } from "@/lib/llm/client";
 import { CreateWorkButton } from "@/components/home/CreateWorkButton";
-import { LlmSettingsButton } from "@/components/shared/LlmSettingsBar";
+import { displayVersionLabel } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +12,9 @@ export default async function HomePage() {
   await ensureDbReady();
   const allWorks = await db.select().from(works).orderBy(desc(works.updatedAt));
   const allVersions = await db
-    .select()
+    .select({ id: workVersions.id, workId: workVersions.workId, label: workVersions.label })
     .from(workVersions)
-    .orderBy(workVersions.versionNumber);
-
-  const llmConfig = resolveLlmConfig();
+    .orderBy(desc(workVersions.versionNumber));
 
   return (
     <div className="min-h-screen bg-[#f9f8f5] text-[#171614]">
@@ -28,11 +25,10 @@ export default async function HomePage() {
             SceneDraft
           </span>
 
-          <div className="flex items-center gap-2.5">
-            <LlmSettingsButton
-              serverConfigured={llmConfig.configured}
-              serverModel={llmConfig.model}
-            />
+          <div className="flex items-center gap-3 sm:gap-5">
+            <Link href="/submission" className="rounded-sm text-xs font-medium text-[#5c5952] hover:text-[#c2410c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#c2410c]">
+              项目交付
+            </Link>
             <CreateWorkButton />
           </div>
         </div>
@@ -45,7 +41,7 @@ export default async function HomePage() {
             我的作品
           </h1>
           <p className="mt-1.5 text-sm text-[#5c5952]">
-            创作与编辑互动作品，或选择任意版本直接开始试玩。
+            创作、编辑和试玩你的互动故事。
           </p>
         </section>
 
@@ -59,7 +55,7 @@ export default async function HomePage() {
                 className="overflow-hidden rounded-lg border border-[#e5e2da] bg-white"
               >
                 {/* Work Header */}
-                <div className="flex flex-col justify-between gap-4 border-b border-[#e5e2da] p-6 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
                   <div className="flex items-start gap-4">
                     <img
                       src="/assets/avatar-linxiaoman.jpg"
@@ -95,33 +91,33 @@ export default async function HomePage() {
                 </div>
 
                 {/* Version List */}
-                <div>
-                  <div className="bg-[#f9f8f5] px-6 py-2 text-[11px] font-medium text-[#8c887e]">
-                    版本历史
-                  </div>
-                  <div className="divide-y divide-[#e5e2da]">
-                    {versions.map((ver) => (
-                      <Link
-                        key={ver.id}
-                        href={`/play/${ver.id}`}
-                        className="group flex flex-col justify-between gap-2 px-6 py-3.5 transition-colors duration-150 hover:bg-[#f9f8f5] sm:flex-row sm:items-center"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[13px] font-medium text-[#171614]">
-                            {ver.label}
+                {versions.length > 0 && (
+                  <details className="group/history border-t border-[#e5e2da]">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 bg-[#f9f8f5] px-6 py-2.5 text-xs font-medium text-[#5c5952] [&::-webkit-details-marker]:hidden">
+                      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 transition-transform group-open/history:rotate-180" />
+                      发布历史
+                    </summary>
+                    <div className="divide-y divide-[#e5e2da]">
+                      {versions.map((ver) => (
+                        <Link
+                          key={ver.id}
+                          href={`/play/${ver.id}`}
+                          className="group flex flex-col justify-between gap-2 px-6 py-3.5 transition-colors duration-150 hover:bg-[#f9f8f5] sm:flex-row sm:items-center"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[13px] font-medium text-[#171614]">
+                              {displayVersionLabel(ver.label)}
+                            </div>
                           </div>
-                          <p className="mt-0.5 text-xs text-[#5c5952]">
-                            {ver.changeSummary}
-                          </p>
-                        </div>
-                        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[#5c5952] transition-colors duration-150 group-hover:text-[#c2410c]">
-                          <span>试玩</span>
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
+                          <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-[#5c5952] transition-colors duration-150 group-hover:text-[#c2410c]">
+                            <span>试玩</span>
+                            <ArrowUpRight className="h-3.5 w-3.5" />
+                          </span>
+                        </Link>
+                      ))}
+                    </div>
+                  </details>
+                )}
               </article>
             );
           })}
