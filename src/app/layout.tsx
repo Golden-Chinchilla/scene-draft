@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { InteractionMotion } from "@/components/InteractionMotion";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -14,7 +15,7 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="min-h-screen bg-[#f9f8f5] text-[#171614] antialiased selection:bg-[#c2410c]/15 selection:text-[#171614]">
-        {children}
+        <InteractionMotion>{children}</InteractionMotion>
       </body>
     </html>
   );

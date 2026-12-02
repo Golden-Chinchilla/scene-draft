@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { db, ensureDbReady, withDbTransaction } from "@/db";
 import { agentProposals, workDrafts } from "@/db/schema";
 import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import { generateAgentProposal, type SimulateFailureMode } from "@/lib/engine/agent";
@@ -72,17 +72,26 @@ export async function POST(
   const proposalId = createId("prop");
   const now = new Date().toISOString();
 
-  await withDbWrite(() => db.insert(agentProposals).values({
-    id: proposalId,
-    workId,
-    instruction: effectiveInstruction,
-    baseDraftRevision,
-    status: "pending",
-    payloadJson: JSON.stringify(generated.payload),
-    validationJson: JSON.stringify(validation),
-    errorMessage: validation.valid ? null : validation.issues.map((i) => i.message).join("; "),
-    createdAt: now,
-  }));
+  const inserted = await withDbTransaction(async (tx) => {
+    const [existing] = await tx.select({ id: workDrafts.workId }).from(workDrafts)
+      .where(eq(workDrafts.workId, workId)).limit(1);
+    if (!existing) return false;
+    await tx.insert(agentProposals).values({
+      id: proposalId,
+      workId,
+      instruction: effectiveInstruction,
+      baseDraftRevision,
+      status: "pending",
+      payloadJson: JSON.stringify(generated.payload),
+      validationJson: JSON.stringify(validation),
+      errorMessage: validation.valid ? null : validation.issues.map((i) => i.message).join("; "),
+      createdAt: now,
+    });
+    return true;
+  });
+  if (!inserted) {
+    return NextResponse.json({ error: "作品草稿不存在" }, { status: 404 });
+  }
 
   return NextResponse.json({
     proposal: {

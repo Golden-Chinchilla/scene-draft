@@ -1,10 +1,12 @@
 import Link from "next/link";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { ArrowUpRight, BookOpen, ChevronDown } from "lucide-react";
 import { db, ensureDbReady } from "@/db";
-import { works, workVersions } from "@/db/schema";
+import { workOwners, works, workVersions } from "@/db/schema";
 import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import { CreateWorkButton } from "@/components/home/CreateWorkButton";
+import { DeleteWorkButton } from "@/components/home/DeleteWorkButton";
+import { hashWorkOwner, readWorkOwnerToken } from "@/lib/work-owner";
 import { displayVersionLabel } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +18,13 @@ export default async function HomePage() {
     .select({ id: workVersions.id, workId: workVersions.workId, label: workVersions.label })
     .from(workVersions)
     .orderBy(desc(workVersions.versionNumber));
+
+  const ownerToken = await readWorkOwnerToken();
+  const owned = ownerToken
+    ? await db.select({ workId: workOwners.workId }).from(workOwners)
+        .where(eq(workOwners.tokenHash, await hashWorkOwner(ownerToken)))
+    : [];
+  const ownedIds = new Set(owned.map(({ workId }) => workId));
 
   return (
     <div className="min-h-screen bg-[#f9f8f5] text-[#171614]">
@@ -41,9 +50,6 @@ export default async function HomePage() {
           <h1 className="text-2xl font-semibold tracking-[-0.02em] text-[#171614]">
             我的作品
           </h1>
-          <p className="mt-1.5 text-sm text-[#5c5952]">
-            创作、编辑和试玩你的互动故事。
-          </p>
         </section>
 
         {/* Works List */}
@@ -93,6 +99,9 @@ export default async function HomePage() {
                       >
                         开始试玩
                       </Link>
+                    )}
+                    {work.id !== DEFAULT_WORK_ID && ownedIds.has(work.id) && (
+                      <DeleteWorkButton workId={work.id} title={work.title} />
                     )}
                   </div>
                 </div>

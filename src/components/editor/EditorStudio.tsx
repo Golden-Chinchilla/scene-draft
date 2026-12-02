@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { EnterMotion, PressButton } from "@/components/InteractionMotion";
 import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import { MobileWorkPlayer } from "@/components/mobile/MobileWorkPlayer";
@@ -95,9 +96,11 @@ function isSimulation(proposal: ProposalItem) {
 export function EditorStudio({
   workId,
   reviewMode,
+  fromVersion,
 }: {
   workId: string;
   reviewMode: boolean;
+  fromVersion?: string;
 }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -107,6 +110,9 @@ export function EditorStudio({
   const [revision, setRevision] = useState(1);
   const [doc, setDoc] = useState<WorkDocument | null>(null);
   const [versions, setVersions] = useState<VersionItem[]>([]);
+  const returnPlayHref = versions.some((version) => version.id === fromVersion)
+    ? `/play/${fromVersion}${reviewSuffix}`
+    : undefined;
   const [proposals, setProposals] = useState<ProposalItem[]>([]);
 
   const [selectedTarget, setSelectedTarget] = useState<SelectedTarget>({
@@ -369,11 +375,6 @@ export function EditorStudio({
       setProposals((prev) => [data.proposal, ...prev]);
       setActiveProposalId(data.proposal.id);
       if (!customInstruction) setInstruction("");
-      if (!data.proposal.validation.valid) {
-        notify("err", "这份提案暂时无法应用，请查看原因或重新生成。");
-      } else {
-        notify("ok", "提案已生成，请确认修改内容。");
-      }
     } catch {
       notify("err", "生成提案失败，请重试。");
     } finally {
@@ -484,11 +485,12 @@ export function EditorStudio({
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-[#e5e2da] bg-white px-4">
         <div className="flex min-w-0 items-center gap-3">
           <Link
-            href="/"
+            href={returnPlayHref ?? "/"}
+            aria-label={returnPlayHref ? "返回试玩" : "返回工作台"}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#e5e2da] bg-white px-2.5 py-1.5 text-xs font-medium text-[#5c5952] transition-colors duration-150 hover:bg-[#f2f0eb] hover:text-[#171614]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">工作台</span>
+            <span className="hidden sm:inline">{returnPlayHref ? "返回试玩" : "工作台"}</span>
           </Link>
           <div className="flex min-w-0 items-baseline gap-2.5">
             <h1 className="truncate text-sm font-semibold tracking-[-0.01em] text-[#171614]">
@@ -501,14 +503,14 @@ export function EditorStudio({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <button
+          <PressButton
             type="button"
             onClick={handlePublishSnapshot}
             disabled={draftBusy}
             className="rounded-md border border-[#e5e2da] bg-white px-3 py-1.5 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb]"
           >
             {publishing ? "发布中..." : "发布版本"}
-          </button>
+          </PressButton>
           {latestPlayHref && (
             <Link
               href={latestPlayHref}
@@ -522,7 +524,7 @@ export function EditorStudio({
 
       {/* Status Notice Banner */}
       {banner && (
-        <div
+        <EnterMotion key={banner.text}
           className={cn(
             "flex items-center justify-between border-b px-5 py-2 text-xs font-medium",
             banner.type === "ok"
@@ -538,7 +540,7 @@ export function EditorStudio({
           >
             关闭
           </button>
-        </div>
+        </EnterMotion>
       )}
 
       {/* Mobile Tab Switcher (< lg) */}
@@ -908,7 +910,7 @@ export function EditorStudio({
                 className="w-full resize-none rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
               />
               <div className="flex justify-end">
-                <button
+                <PressButton
                   type="button"
                   disabled={proposing || !instruction.trim()}
                   onClick={() => handlePropose()}
@@ -916,184 +918,178 @@ export function EditorStudio({
                 >
                   {proposing && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   <span>{proposing ? "生成中..." : "生成修改提案"}</span>
-                </button>
+                </PressButton>
               </div>
             </div>
           </div>
 
           {/* Proposal Review Area */}
-          <div className="flex-1 overflow-y-auto p-4">
-            {visibleProposals.length === 0 ? (
-              <p className="rounded-md bg-[#f9f8f5] p-4 text-xs leading-relaxed text-[#5c5952]">
-                提案生成后，你可以查看修改内容，再决定是否应用。
-              </p>
-            ) : (
-              <div className="space-y-4">
-                {visibleProposals.length > 1 && (
-                  <div className="flex gap-1 overflow-x-auto pb-1">
-                    {visibleProposals.slice(0, 6).map((p, i) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => setActiveProposalId(p.id)}
+          {visibleProposals.length > 0 && (
+            <div className="flex-1 space-y-4 overflow-y-auto p-4">
+              {visibleProposals.length > 1 && (
+                <div className="flex gap-1 overflow-x-auto pb-1">
+                  {visibleProposals.slice(0, 6).map((p, i) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setActiveProposalId(p.id)}
+                      className={cn(
+                        "shrink-0 rounded-md px-2 py-1 font-mono text-[11px] transition-colors duration-150",
+                        activeProposal?.id === p.id
+                          ? "bg-[#171614] text-white"
+                          : "bg-[#f2f0eb] text-[#5c5952] hover:text-[#171614]"
+                      )}
+                    >
+                      #{visibleProposals.length - i} · {proposalStatusLabels[p.status]}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {activeProposal && (
+                <div className="space-y-4">
+                  {/* Proposal Header */}
+                  <div className="border-b border-[#e5e2da] pb-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="text-xs font-semibold leading-snug text-[#171614]">
+                        {activeProposal.payload.summary}
+                      </div>
+                      <span
                         className={cn(
-                          "shrink-0 rounded-md px-2 py-1 font-mono text-[11px] transition-colors duration-150",
-                          activeProposal?.id === p.id
-                            ? "bg-[#171614] text-white"
-                            : "bg-[#f2f0eb] text-[#5c5952] hover:text-[#171614]"
+                          "shrink-0 font-mono text-[11px] font-medium",
+                          activeProposal.status === "applied"
+                            ? "text-[#15803d]"
+                            : activeProposal.status === "failed"
+                              ? "text-[#b91c1c]"
+                              : activeProposal.status === "rejected"
+                                ? "text-[#8c887e]"
+                                : "text-[#a16207]"
                         )}
                       >
-                        #{visibleProposals.length - i} · {proposalStatusLabels[p.status]}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {activeProposal && (
-                  <div className="space-y-4">
-                    {/* Proposal Header */}
-                    <div className="border-b border-[#e5e2da] pb-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="text-xs font-semibold leading-snug text-[#171614]">
-                          {activeProposal.payload.summary}
-                        </div>
-                        <span
-                          className={cn(
-                            "shrink-0 font-mono text-[11px] font-medium",
-                            activeProposal.status === "applied"
-                              ? "text-[#15803d]"
-                              : activeProposal.status === "failed"
-                                ? "text-[#b91c1c]"
-                                : activeProposal.status === "rejected"
-                                  ? "text-[#8c887e]"
-                                  : "text-[#a16207]"
-                          )}
-                        >
-                          {proposalStatusLabels[activeProposal.status]}
-                        </span>
-                      </div>
-                      {reviewMode && (
-                        <>
-                          <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-[#8c887e]">
-                            <span>base rev #{activeProposal.baseDraftRevision}</span>
-                            {activeProposal.modelUsed && (
-                              <span>· {activeProposal.modelUsed}</span>
-                            )}
-                          </div>
-                          <p className="mt-2 text-xs leading-relaxed text-[#5c5952]">
-                            {activeProposal.payload.reasoning}
-                          </p>
-                        </>
-                      )}
+                        {proposalStatusLabels[activeProposal.status]}
+                      </span>
                     </div>
-
-                    {/* Reused Actions */}
-                    {reviewMode && (activeProposal.validation.reusedActions.length > 0 ||
-                      activeProposal.payload.reusedActions.length > 0) && (
-                      <div className="border-l-2 border-[#171614] pl-3 text-xs text-[#171614]">
-                        <span className="text-[#5c5952]">复用已有动作：</span>
-                        {Array.from(
-                          new Set([
-                            ...activeProposal.validation.reusedActions,
-                            ...activeProposal.payload.reusedActions,
-                          ])
-                        ).map((id) => (
-                          <code
-                            key={id}
-                            className="ml-1 rounded bg-[#f2f0eb] px-1.5 py-0.5 font-mono text-[11px]"
-                          >
-                            {id}
-                          </code>
-                        ))}
-                      </div>
-                    )}
-
-                    {/* Validation Result */}
-                    {!activeProposal.validation.valid && (
-                      <div className="space-y-2 rounded-md border border-[#fecaca] bg-[#fef2f2] p-3 text-xs">
-                        <div className="font-semibold text-[#b91c1c]">
-                          无法应用（{activeProposal.validation.issues.length} 项问题）
+                    {reviewMode && (
+                      <>
+                        <div className="mt-1.5 flex flex-wrap gap-2 font-mono text-[11px] text-[#8c887e]">
+                          <span>base rev #{activeProposal.baseDraftRevision}</span>
+                          {activeProposal.modelUsed && (
+                            <span>· {activeProposal.modelUsed}</span>
+                          )}
                         </div>
-                        {activeProposal.validation.issues.map((issue, idx) => (
-                          <div
-                            key={idx}
-                            className="border-t border-[#fecaca] pt-2 text-[11px] leading-relaxed"
-                          >
-                            <div className="font-medium text-[#171614]">
-                              {reviewMode ? issue.message : validationMessages[issue.code]}
-                            </div>
-                            {reviewMode && <div className="mt-0.5 text-[#5c5952]">建议：{issue.recoveryHint}</div>}
+                        <p className="mt-2 text-xs leading-relaxed text-[#5c5952]">
+                          {activeProposal.payload.reasoning}
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  {/* Reused Actions */}
+                  {reviewMode && (activeProposal.validation.reusedActions.length > 0 ||
+                    activeProposal.payload.reusedActions.length > 0) && (
+                    <div className="border-l-2 border-[#171614] pl-3 text-xs text-[#171614]">
+                      <span className="text-[#5c5952]">复用已有动作：</span>
+                      {Array.from(
+                        new Set([
+                          ...activeProposal.validation.reusedActions,
+                          ...activeProposal.payload.reusedActions,
+                        ])
+                      ).map((id) => (
+                        <code
+                          key={id}
+                          className="ml-1 rounded bg-[#f2f0eb] px-1.5 py-0.5 font-mono text-[11px]"
+                        >
+                          {id}
+                        </code>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Validation Result */}
+                  {!activeProposal.validation.valid && (
+                    <div className="space-y-2 rounded-md border border-[#fecaca] bg-[#fef2f2] p-3 text-xs">
+                      <div className="font-semibold text-[#b91c1c]">
+                        无法应用（{activeProposal.validation.issues.length} 项问题）
+                      </div>
+                      {activeProposal.validation.issues.map((issue, idx) => (
+                        <div
+                          key={idx}
+                          className="border-t border-[#fecaca] pt-2 text-[11px] leading-relaxed"
+                        >
+                          <div className="font-medium text-[#171614]">
+                            {reviewMode ? issue.message : validationMessages[issue.code]}
+                          </div>
+                          {reviewMode && <div className="mt-0.5 text-[#5c5952]">建议：{issue.recoveryHint}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Diffs */}
+                  {activeProposal.validation.diffs.length > 0 && (
+                    <div>
+                      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c887e]">
+                        变更明细 ({activeProposal.validation.diffs.length})
+                      </div>
+                      <div className="divide-y divide-[#e5e2da] rounded-md border border-[#e5e2da]">
+                        {activeProposal.validation.diffs.map((d, idx) => (
+                          <div key={idx} className="p-2.5 text-xs text-[#171614]">
+                            {reviewMode ? d.description : describeChange(d)}
                           </div>
                         ))}
                       </div>
-                    )}
+                    </div>
+                  )}
 
-                    {/* Diffs */}
-                    {activeProposal.validation.diffs.length > 0 && (
-                      <div>
-                        <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8c887e]">
-                          变更明细 ({activeProposal.validation.diffs.length})
-                        </div>
-                        <div className="divide-y divide-[#e5e2da] rounded-md border border-[#e5e2da]">
-                          {activeProposal.validation.diffs.map((d, idx) => (
-                            <div key={idx} className="p-2.5 text-xs text-[#171614]">
-                              {reviewMode ? d.description : describeChange(d)}
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Action Buttons */}
-                    {activeProposal.status !== "applied" &&
-                      activeProposal.status !== "rejected" && (
-                        <div className="flex flex-wrap items-center gap-2 border-t border-[#e5e2da] pt-3">
-                          {(activeProposal.validation.valid || reviewMode) && (
-                            <button
-                              type="button"
-                              disabled={draftBusy}
-                              onClick={() => handleApplyProposal(activeProposal, true)}
-                              className="flex-1 rounded-md bg-[#c2410c] px-3 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
-                            >
-                              {applyingId === activeProposal.id
-                                ? "正在应用..."
-                                : activeProposal.validation.valid
-                                  ? "应用并发布新版本"
-                                  : "尝试应用（演示拦截）"}
-                            </button>
-                          )}
-
-                          {!activeProposal.validation.valid && (
-                            <button
-                              type="button"
-                              disabled={proposing}
-                              onClick={() =>
-                                handlePropose(
-                                  `${activeProposal.instruction}（请基于最新草稿修复校验问题，并确保所有动作引用合法）`,
-                                  "none"
-                                )
-                              }
-                              className="rounded-md border border-[#171614] bg-white px-3 py-2 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb]"
-                            >
-                              重新生成提案
-                            </button>
-                          )}
-
+                  {/* Action Buttons */}
+                  {activeProposal.status !== "applied" &&
+                    activeProposal.status !== "rejected" && (
+                      <div className="flex flex-wrap items-center gap-2 border-t border-[#e5e2da] pt-3">
+                        {(activeProposal.validation.valid || reviewMode) && (
                           <button
                             type="button"
-                            disabled={applyingId !== null}
-                            onClick={() => handleRejectProposal(activeProposal.id)}
-                            className="rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#5c5952] transition-colors duration-150 hover:bg-[#f2f0eb] hover:text-[#171614]"
+                            disabled={draftBusy}
+                            onClick={() => handleApplyProposal(activeProposal, true)}
+                            className="flex-1 rounded-md bg-[#c2410c] px-3 py-2 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
                           >
-                            拒绝
+                            {applyingId === activeProposal.id
+                              ? "正在应用..."
+                              : activeProposal.validation.valid
+                                ? "应用并发布新版本"
+                                : "尝试应用（演示拦截）"}
                           </button>
-                        </div>
-                      )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                        )}
+
+                        {!activeProposal.validation.valid && (
+                          <button
+                            type="button"
+                            disabled={proposing}
+                            onClick={() =>
+                              handlePropose(
+                                `${activeProposal.instruction}（请基于最新草稿修复校验问题，并确保所有动作引用合法）`,
+                                "none"
+                              )
+                            }
+                            className="rounded-md border border-[#171614] bg-white px-3 py-2 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb]"
+                          >
+                            重新生成提案
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={applyingId !== null}
+                          onClick={() => handleRejectProposal(activeProposal.id)}
+                          className="rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#5c5952] transition-colors duration-150 hover:bg-[#f2f0eb] hover:text-[#171614]"
+                        >
+                          拒绝
+                        </button>
+                      </div>
+                    )}
+                </div>
+              )}
+            </div>
+          )}
         </aside>
       </div>
     </div>

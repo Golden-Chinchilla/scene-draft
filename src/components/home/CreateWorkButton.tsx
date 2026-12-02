@@ -3,9 +3,12 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, X } from "lucide-react";
+import * as m from "motion/react-m";
+import { PressButton, useEnterMotion } from "@/components/InteractionMotion";
 
 export function CreateWorkButton() {
   const router = useRouter();
+  const modalMotion = useEnterMotion(true, 8);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [characterName, setCharacterName] = useState("");
@@ -43,21 +46,18 @@ export function CreateWorkButton() {
 
   return (
     <>
-      <button
+      <PressButton
         type="button"
         onClick={() => setOpen(true)}
         className="inline-flex items-center gap-1.5 rounded-md bg-[#c2410c] px-3.5 py-1.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#9a3412]"
       >
         <Plus className="h-3.5 w-3.5" />
         <span>新建作品</span>
-      </button>
+      </PressButton>
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#171614]/35 p-4 backdrop-blur-[2px]">
-          <form
-            onSubmit={handleCreate}
-            className="w-full max-w-md rounded-xl border border-[#e5e2da] bg-white p-6 shadow-sm"
-          >
+          <m.form {...modalMotion} onSubmit={handleCreate} className="w-full max-w-md rounded-xl border border-[#e5e2da] bg-white p-6 shadow-sm">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-sm font-semibold text-[#171614]">新建互动作品</h3>
               <button
@@ -130,7 +130,7 @@ export function CreateWorkButton() {
                 {submitting ? "创建中..." : "创建并进入编辑器"}
               </button>
             </div>
-          </form>
+          </m.form>
         </div>
       )}
     </>

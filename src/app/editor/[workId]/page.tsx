@@ -11,7 +11,7 @@ export default async function EditorWorkPage({
   searchParams,
 }: {
   params: Promise<{ workId: string }>;
-  searchParams: Promise<{ review?: string | string[] }>;
+  searchParams: Promise<{ review?: string | string[]; fromVersion?: string | string[] }>;
 }) {
   await ensureDbReady();
   const { workId } = await params;
@@ -21,12 +21,14 @@ export default async function EditorWorkPage({
     notFound();
   }
 
-  const reviewMode = (await searchParams).review === "1";
+  const { review, fromVersion } = await searchParams;
+  const reviewMode = review === "1";
 
   return (
     <EditorStudio
       reviewMode={reviewMode}
       workId={work.id}
+      fromVersion={typeof fromVersion === "string" ? fromVersion : undefined}
     />
   );
 }

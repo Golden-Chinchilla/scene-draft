@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db, ensureDbReady, withDbWrite } from "@/db";
+import { db, ensureDbReady, withDbTransaction } from "@/db";
 import { playSessions, sessionMessages, workVersions } from "@/db/schema";
 import { getInitialWorkState } from "@/lib/engine/runtime";
 import { type WorkDocument } from "@/lib/schema/work";
@@ -31,16 +31,6 @@ export async function POST(req: Request) {
   const now = new Date(startedAt).toISOString();
   const state = getInitialWorkState(doc);
 
-  const insertSession = db.insert(playSessions).values({
-    id: sessionId,
-    workId: version.workId,
-    versionId: version.id,
-    currentPageId: doc.opening.initialPageId,
-    stateJson: JSON.stringify(state),
-    createdAt: now,
-    updatedAt: now,
-  });
-
   const initialMessages = doc.opening.messages.map((m, idx) => ({
     id: createId(`msg_${idx}`),
     sessionId,
@@ -51,10 +41,24 @@ export async function POST(req: Request) {
     createdAt: new Date(startedAt - doc.opening.messages.length + idx).toISOString(),
   }));
 
-  if (initialMessages.length > 0) {
-    await withDbWrite(() => db.batch([insertSession, db.insert(sessionMessages).values(initialMessages)]));
-  } else {
-    await withDbWrite(() => insertSession);
+  const inserted = await withDbTransaction(async (tx) => {
+    const [existing] = await tx.select({ id: workVersions.id }).from(workVersions)
+      .where(eq(workVersions.id, version.id)).limit(1);
+    if (!existing) return false;
+    await tx.insert(playSessions).values({
+      id: sessionId,
+      workId: version.workId,
+      versionId: version.id,
+      currentPageId: doc.opening.initialPageId,
+      stateJson: JSON.stringify(state),
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (initialMessages.length > 0) await tx.insert(sessionMessages).values(initialMessages);
+    return true;
+  });
+  if (!inserted) {
+    return NextResponse.json({ error: "指定版本不存在" }, { status: 404 });
   }
 
   return NextResponse.json(

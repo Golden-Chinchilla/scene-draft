@@ -47,6 +47,13 @@ async function initTablesAndSeed() {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS work_owners (
+      work_id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS work_owners_token_idx ON work_owners(token_hash);
+
     CREATE TABLE IF NOT EXISTS work_drafts (
       work_id TEXT PRIMARY KEY,
       revision INTEGER NOT NULL DEFAULT 1,

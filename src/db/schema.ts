@@ -11,6 +11,13 @@ export const works = sqliteTable("works", {
   updatedAt: text("updated_at").notNull(),
 });
 
+export const workOwners = sqliteTable("work_owners", {
+  workId: text("work_id").primaryKey(),
+  tokenHash: text("token_hash").notNull(),
+}, (table) => [
+  index("work_owners_token_idx").on(table.tokenHash),
+]);
+
 export const workDrafts = sqliteTable("work_drafts", {
   workId: text("work_id").primaryKey(),
   revision: integer("revision").notNull().default(1),

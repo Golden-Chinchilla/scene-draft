@@ -1,13 +1,13 @@
 "use client";
 
 import Image from "next/image";
+import { EnterMotion, PressButton } from "@/components/InteractionMotion";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
   Info,
-  Loader2,
   MessageCircle,
   Send,
   Sofa,
@@ -41,6 +41,7 @@ export function MobileWorkPlayer({
   currentPageId,
   gameplayState,
   messages,
+  animatedMessageId,
   onExecuteAction,
   onSendMessage,
   sending = false,
@@ -55,6 +56,7 @@ export function MobileWorkPlayer({
   currentPageId: string;
   gameplayState: Record<string, StateValue>;
   messages: SessionMessageRecord[];
+  animatedMessageId?: string;
   onExecuteAction: (actionId: string) => void;
   onSendMessage?: (content: string) => Promise<boolean>;
   sending?: boolean;
@@ -75,12 +77,14 @@ export function MobileWorkPlayer({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages.length, currentPageId]);
+  }, [messages.length, currentPageId, sending]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || sending || !onSendMessage) return;
-    if (await onSendMessage(input.trim())) setInput("");
+    if (!input.trim() || sending || actionBusy || !onSendMessage) return;
+    const content = input.trim();
+    setInput("");
+    if (!(await onSendMessage(content))) setInput((current) => current || content);
   };
 
   return (
@@ -103,10 +107,12 @@ export function MobileWorkPlayer({
 
       {page.layout === "dm_chat" ? (
         <DmChatRenderer
+          key={page.id}
           work={work}
           page={page}
           gameplayState={gameplayState}
           messages={messages}
+          animatedMessageId={animatedMessageId}
           scrollRef={scrollRef}
           input={input}
           setInput={setInput}
@@ -119,6 +125,7 @@ export function MobileWorkPlayer({
         />
       ) : (
         <InteractiveSceneRenderer
+          key={page.id}
           work={work}
           page={page}
           gameplayState={gameplayState}
@@ -146,6 +153,7 @@ function DmChatRenderer({
   page,
   gameplayState,
   messages,
+  animatedMessageId,
   scrollRef,
   input,
   setInput,
@@ -160,6 +168,7 @@ function DmChatRenderer({
   page: DmChatPage;
   gameplayState: Record<string, StateValue>;
   messages: SessionMessageRecord[];
+  animatedMessageId?: string;
   scrollRef: React.RefObject<HTMLDivElement | null>;
   input: string;
   setInput: (v: string) => void;
@@ -176,7 +185,7 @@ function DmChatRenderer({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-[#121316]">
+    <EnterMotion distance={3} className="flex min-h-0 flex-1 flex-col bg-[#121316]">
       {/* IM Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-[#24262c] bg-[#16181c] px-4 py-3">
         <div className="flex items-center gap-2.5">
@@ -240,7 +249,7 @@ function DmChatRenderer({
 
           if (msg.sender === "character") {
             return (
-              <div key={msg.id} className="flex items-start gap-2.5">
+              <EnterMotion key={msg.id} animateOnMount={msg.id === animatedMessageId} className="flex items-start gap-2.5">
                 <CharacterAvatar avatar={work.character.avatar} name={work.character.name} className="mt-0.5 h-7 w-7 shrink-0" />
                 <div className="max-w-[78%]">
                   <div className="rounded-xl rounded-tl-sm border border-[#2a2d34] bg-[#1e2025] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#f3f2ee]">
@@ -250,28 +259,32 @@ function DmChatRenderer({
                     <div className="mt-1 pl-1 font-mono text-[10px] text-[#7a7872]">{msg.timestampLabel}</div>
                   )}
                 </div>
-              </div>
+              </EnterMotion>
             );
           }
 
           return (
-            <div key={msg.id} className="flex flex-col items-end">
+            <EnterMotion key={msg.id} animateOnMount={msg.id === animatedMessageId} className="flex flex-col items-end">
               <div className="max-w-[78%] rounded-xl rounded-tr-sm bg-[#c2410c] px-3.5 py-2.5 text-[13px] leading-relaxed text-white">
                 {msg.content}
               </div>
               <div className="mt-1 pr-1 font-mono text-[10px] text-[#7a7872]">
                 {msg.timestampLabel}
               </div>
-            </div>
+            </EnterMotion>
           );
         })}
 
         {sending && (
           <div className="flex items-center gap-2.5 text-xs text-[#8c8a84]">
             <CharacterAvatar avatar={work.character.avatar} name={work.character.name} className="h-7 w-7" />
-            <div className="flex items-center gap-1.5 rounded-xl border border-[#2a2d34] bg-[#1e2025] px-3 py-2">
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b4b0a8]" />
-              <span>正在输入...</span>
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-[#2a2d34] bg-[#1e2025] px-3 py-2">
+              <span>正在输入</span>
+              <span aria-hidden="true" className="flex gap-1">
+                {[0, 1, 2].map((dot) => (
+                  <span key={dot} className="h-1 w-1 rounded-full bg-[#b4b0a8] motion-safe:animate-bounce" style={{ animationDelay: `${dot * 125}ms` }} />
+                ))}
+              </span>
             </div>
           </div>
         )}
@@ -305,17 +318,17 @@ function DmChatRenderer({
             placeholder="发送私信..."
             className="min-w-0 flex-1 rounded-md border border-[#2a2d34] bg-[#121316] px-3 py-2 text-xs text-[#f3f2ee] placeholder:text-[#7a7872] outline-none transition-colors duration-150 focus:border-[#525663] disabled:opacity-60"
           />
-          <button
+          <PressButton
             type="submit"
-            disabled={sending || !input.trim()}
+            disabled={sending || actionBusy || !input.trim()}
             aria-label="发送私信"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[#c2410c] text-white transition-colors duration-150 hover:bg-[#9a3412] disabled:opacity-40"
           >
             <Send className="h-3.5 w-3.5" />
-          </button>
+          </PressButton>
         </form>
       )}
-    </div>
+    </EnterMotion>
   );
 }
 
@@ -350,7 +363,7 @@ function InteractiveSceneRenderer({
   const showMidnightSnack = hasSnackArtwork && gameplayState.snack_delivered === true;
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#121316]">
+    <EnterMotion distance={3} className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#121316]">
       {/* 2D Scene Background */}
       <img
         src={page.backgroundImage}
@@ -528,6 +541,6 @@ function InteractiveSceneRenderer({
           })}
         </div>
       </div>
-    </div>
+    </EnterMotion>
   );
 }

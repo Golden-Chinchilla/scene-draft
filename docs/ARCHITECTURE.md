@@ -23,7 +23,7 @@
 
 ![一次 AI 修改如何进入试玩](../public/submission/architecture-sequence.svg)
 
-[Mermaid 时序图源码](../public/submission/architecture-sequence.mmd)与交付页共用。修改源码后，在项目根目录重新生成 SVG。
+[交付页的交互式 SVG](../src/app/submission/ArchitectureFlow.tsx)将同一流程拆成四步。上图是供架构说明使用的详细时序图，修改 [Mermaid 源码](../public/submission/architecture-sequence.mmd)后，可在项目根目录重新生成 SVG。
 
 ```bash
 npx --yes --package=@mermaid-js/mermaid-cli@12.2.0 -- mmdc -i public/submission/architecture-sequence.mmd -o public/submission/architecture-sequence.svg -b transparent

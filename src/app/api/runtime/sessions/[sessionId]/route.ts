@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { asc, eq } from "drizzle-orm";
 import { db, ensureDbReady } from "@/db";
 import {
@@ -9,7 +9,7 @@ import {
 } from "@/db/schema";
 
 export async function GET(
-  _req: Request,
+  req: NextRequest,
   context: { params: Promise<{ sessionId: string }> }
 ) {
   await ensureDbReady();
@@ -37,11 +37,10 @@ export async function GET(
     .where(eq(sessionMessages.sessionId, sessionId))
     .orderBy(asc(sessionMessages.createdAt));
 
-  const traces = await db
-    .select()
-    .from(sessionTurnTraces)
-    .where(eq(sessionTurnTraces.sessionId, sessionId))
-    .orderBy(asc(sessionTurnTraces.createdAt));
+  const traces = req.nextUrl.searchParams.get("includeTraces") === "0"
+    ? []
+    : await db.select().from(sessionTurnTraces).where(eq(sessionTurnTraces.sessionId, sessionId))
+        .orderBy(asc(sessionTurnTraces.createdAt));
 
   return NextResponse.json({
     session: {

@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { db, ensureDbReady, withDbWrite } from "@/db";
-import { workDrafts, works, workVersions } from "@/db/schema";
+import { workDrafts, workOwners, works, workVersions } from "@/db/schema";
 import { createWorkDocument } from "@/lib/engine/create-work";
 import { resolveLlmConfig } from "@/lib/llm/client";
 import { createId } from "@/lib/utils";
+import { hashWorkOwner, readWorkOwnerToken, WORK_OWNER_COOKIE } from "@/lib/work-owner";
 import { z } from "zod";
 
 const CreateWorkBodySchema = z.object({
@@ -43,7 +44,7 @@ export async function GET() {
   });
 }
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   await ensureDbReady();
   const body = (await req.json().catch(() => null)) ?? {};
   const parsed = CreateWorkBodySchema.safeParse(body);
@@ -60,6 +61,9 @@ export async function POST(req: Request) {
   const slug = `${workId}-${Math.random().toString(36).slice(2, 6)}`;
 
   const doc = createWorkDocument(parsed.data);
+  const existingOwnerToken = await readWorkOwnerToken();
+  const ownerToken = existingOwnerToken ?? crypto.randomUUID();
+  const tokenHash = await hashWorkOwner(ownerToken);
 
   await withDbWrite(() => db.batch([
     db.insert(works).values({
@@ -72,6 +76,7 @@ export async function POST(req: Request) {
       createdAt: now,
       updatedAt: now,
     }),
+    db.insert(workOwners).values({ workId, tokenHash }),
     db.insert(workDrafts).values({
       workId,
       revision: 1,
@@ -90,5 +95,13 @@ export async function POST(req: Request) {
   ]));
 
   const created = await db.select().from(works).where(eq(works.id, workId)).limit(1);
-  return NextResponse.json({ work: created[0], versionId }, { status: 201 });
+  const response = NextResponse.json({ work: created[0], versionId }, { status: 201 });
+  response.cookies.set(WORK_OWNER_COOKIE, ownerToken, {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: req.nextUrl.protocol === "https:",
+    maxAge: 60 * 60 * 24 * 365,
+    path: "/",
+  });
+  return response;
 }

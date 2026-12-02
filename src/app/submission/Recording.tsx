@@ -6,12 +6,12 @@ import styles from "./submission.module.css";
 
 const videoPath = "/submission/scenedraft-demo.mp4";
 const chapters = [
-  { at: 3.803, time: "00:04", title: "新增客厅", detail: "从纯私信草稿生成并发布修改" },
-  { at: 12.556, time: "00:13", title: "试玩第一版", detail: "点底部按钮放下夜宵" },
-  { at: 24.357, time: "00:24", title: "失败恢复", detail: "拦截缺失动作的提案并重新生成" },
-  { at: 30.375, time: "00:30", title: "局部调整", detail: "复用动作，把入口移到茶几" },
-  { at: 51.289, time: "00:51", title: "新增条件世界书", detail: "发布免单券的触发规则" },
-  { at: 62.897, time: "01:03", title: "真实模型试玩", detail: "对照未命中、命中和实际上下文" },
+  { at: 1.05, time: "00:01", title: "新增客厅" },
+  { at: 8.72, time: "00:09", title: "试玩客厅按钮" },
+  { at: 15.45, time: "00:15", title: "失败恢复" },
+  { at: 20.92, time: "00:21", title: "局部调整" },
+  { at: 30.60, time: "00:31", title: "新增条件世界书" },
+  { at: 34.36, time: "00:34", title: "在线模型试玩" },
 ];
 
 export function Recording() {
@@ -33,8 +33,8 @@ export function Recording() {
           ref={videoRef}
           src={videoPath}
           poster="/submission/demo-poster.jpg"
-          width={1600}
-          height={1000}
+          width={1440}
+          height={900}
           controls
           playsInline
           preload="metadata"
@@ -68,10 +68,7 @@ export function Recording() {
                 onClick={() => playFrom(chapter.at)}
               >
                 <span className={styles.time}>{chapter.time}</span>
-                <span>
-                  <strong>{chapter.title}</strong>
-                  <small>{chapter.detail}</small>
-                </span>
+                <strong>{chapter.title}</strong>
               </button>
             </li>
           ))}

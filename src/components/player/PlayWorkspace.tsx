@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { DEFAULT_WORK_ID } from "@/db/seed-data";
+import { ArrowLeft, Pencil, RefreshCw } from "lucide-react";
+import * as m from "motion/react-m";
+import { PressButton, useEnterMotion } from "@/components/InteractionMotion";
 import { MobileWorkPlayer } from "@/components/mobile/MobileWorkPlayer";
 import { type LorebookEvalResult } from "@/lib/engine/lorebook";
 import { type SessionMessageRecord } from "@/lib/engine/runtime";
@@ -53,18 +56,24 @@ export function PlayWorkspace({
   const [selectedTraceIdx, setSelectedTraceIdx] = useState<number>(-1);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [latestReplyId, setLatestReplyId] = useState<string>();
+  const [pendingMessage, setPendingMessage] = useState<SessionMessageRecord | null>(null);
+  const sending = pendingMessage !== null;
+  const sendInFlight = useRef(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [showRawPrompt, setShowRawPrompt] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState<"none" | "versions" | "inspector">("none");
+
+  const versionDrawerMotion = useEnterMotion(mobileDrawer === "versions");
+  const inspectorMotion = useEnterMotion(mobileDrawer === "inspector");
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2600);
   };
 
-  const startSession = useCallback(async (verId: string, signal?: AbortSignal) => {
+  const startSession = useCallback(async (verId: string, signal?: AbortSignal, restart = false) => {
     setLoading(true);
     setSessionError(null);
     setSessionId(null);
@@ -73,25 +82,45 @@ export function PlayWorkspace({
     setCurrentPageId("");
     setGameplayState({});
     setMessages([]);
+    setLatestReplyId(undefined);
     setTurnTraces([]);
     setSelectedTraceIdx(-1);
     setShowRawPrompt(false);
     try {
-      const res = await fetch("/api/runtime/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ versionId: verId }),
-        signal,
-      });
-      const data = await res.json();
+      const storageKey = `scenedraft:session:${verId}`;
+      let savedId: string | null = null;
+      try {
+        if (!restart) savedId = sessionStorage.getItem(storageKey);
+      } catch {}
+      let data;
+      if (savedId) {
+        const saved = await fetch(`/api/runtime/sessions/${encodeURIComponent(savedId)}${reviewMode ? "" : "?includeTraces=0"}`, { signal });
+        if (!saved.ok && saved.status !== 404) throw new Error("无法恢复试玩进度，请重试。");
+        if (saved.ok) {
+          const previous = await saved.json();
+          if (previous.session.versionId === verId && previous.workVersion) data = previous;
+        }
+      }
       if (signal?.aborted) return;
-      if (!res.ok) throw new Error(data.error || "故事加载失败");
+      if (!data) {
+        const res = await fetch("/api/runtime/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ versionId: verId }),
+          signal,
+        });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.error || "故事加载失败");
+      }
+      if (signal?.aborted) return;
+      try { sessionStorage.setItem(storageKey, data.session.id); } catch {}
       setSessionId(data.session.id);
       setWorkDoc(data.workVersion.document);
       setVersionLabel(displayVersionLabel(data.workVersion.label));
       setCurrentPageId(data.session.currentPageId);
       setGameplayState(data.session.state);
       setMessages(data.messages);
+      if (reviewMode) setTurnTraces(data.turnTraces ?? []);
     } catch (error) {
       if (!signal?.aborted) {
         setSessionError(error instanceof Error ? error.message : "故事加载失败");
@@ -99,7 +128,7 @@ export function PlayWorkspace({
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [reviewMode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -140,8 +169,17 @@ export function PlayWorkspace({
   };
 
   const handleSendMessage = async (content: string) => {
-    if (!sessionId || !canSendMessage) return false;
-    setSending(true);
+    if (!sessionId || !canSendMessage || sendInFlight.current) return false;
+    sendInFlight.current = true;
+    const now = new Date();
+    setPendingMessage({
+      id: "pending-player-message",
+      sender: "player",
+      content,
+      pageId: currentPageId,
+      timestampLabel: "",
+      createdAt: now.toISOString(),
+    });
     setMobileDrawer("none");
     try {
       const res = await fetch(`/api/runtime/sessions/${sessionId}/messages`, {
@@ -154,6 +192,7 @@ export function PlayWorkspace({
         showToast(data.error || "发送消息失败");
         return false;
       }
+      setLatestReplyId(data.assistantMessage.id);
       setMessages((prev) => [...prev, data.playerMessage, data.assistantMessage]);
       if (reviewMode && data.trace) {
         setTurnTraces((prev) => [...prev, data.trace]);
@@ -164,7 +203,8 @@ export function PlayWorkspace({
       showToast("发送消息失败，请重试。");
       return false;
     } finally {
-      setSending(false);
+      sendInFlight.current = false;
+      setPendingMessage(null);
     }
   };
 
@@ -201,7 +241,7 @@ export function PlayWorkspace({
 
         <div className="flex shrink-0 items-center gap-2">
           {(reviewMode || versions.length > 1) && (
-            <button
+            <PressButton
               type="button"
               aria-expanded={mobileDrawer === "versions"}
               onClick={() => setMobileDrawer(mobileDrawer === "versions" ? "none" : "versions")}
@@ -214,10 +254,10 @@ export function PlayWorkspace({
               )}
             >
               版本
-            </button>
+            </PressButton>
           )}
           {reviewMode && (
-            <button
+            <PressButton
               type="button"
               aria-expanded={mobileDrawer === "inspector"}
               onClick={() => setMobileDrawer(mobileDrawer === "inspector" ? "none" : "inspector")}
@@ -229,13 +269,13 @@ export function PlayWorkspace({
               )}
             >
               上下文
-            </button>
+            </PressButton>
           )}
           <button
             type="button"
             onClick={() => {
               setMobileDrawer("none");
-              void startSession(selectedVersionId);
+              void startSession(selectedVersionId, undefined, true);
             }}
             disabled={busy}
             title="重新开始"
@@ -246,10 +286,12 @@ export function PlayWorkspace({
             <span className="hidden lg:inline">重新开始</span>
           </button>
           <Link
-            href={`/editor/${workId}${reviewMode ? "?review=1" : ""}`}
-            className="hidden items-center rounded-md border border-[#e5e2da] bg-white px-3 py-1.5 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb] lg:inline-flex"
+            href={`/editor/${workId}?fromVersion=${encodeURIComponent(selectedVersionId)}${reviewMode ? "&review=1" : ""}`}
+            aria-label="打开编辑器"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#e5e2da] bg-white px-2.5 py-1.5 text-xs font-medium text-[#171614] transition-colors duration-150 hover:bg-[#f2f0eb]"
           >
-            打开编辑器
+            <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">打开编辑器</span>
           </Link>
         </div>
       </header>
@@ -258,7 +300,9 @@ export function PlayWorkspace({
       <main className={cn("grid flex-1 grid-cols-1", reviewMode && "lg:grid-cols-[260px_420px_1fr]")}>
         {/* Left Pane: Versions & Test Inputs */}
         {(reviewMode || mobileDrawer === "versions") && (
-          <aside
+          <m.aside
+            key={mobileDrawer === "versions" ? "open" : "docked"}
+            {...versionDrawerMotion}
             aria-label="发布版本"
             className={cn(
               "border-r border-[#e5e2da] bg-white",
@@ -282,7 +326,9 @@ export function PlayWorkspace({
                       key={v.id}
                       type="button"
                       aria-pressed={active}
+                      disabled={busy}
                       onClick={() => {
+                        window.history.replaceState(null, "", `/play/${v.id}${reviewMode ? "?review=1" : ""}`);
                         setSelectedVersionId(v.id);
                         setMobileDrawer("none");
                       }}
@@ -310,14 +356,11 @@ export function PlayWorkspace({
               </div>
             </div>
 
-            {reviewMode && (
+            {reviewMode && workId === DEFAULT_WORK_ID && (
               <div className="p-4">
                 <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#8c887e]">
                   快捷验证输入
                 </h2>
-                <p className="mb-3 text-[11px] leading-relaxed text-[#8c887e]">
-                  在私信页点击以下输入，对照右侧验证游玩状态与世界书命中：
-                </p>
                 <div className="divide-y divide-[#e5e2da] rounded-md border border-[#e5e2da]">
                   <button
                     type="button"
@@ -361,14 +404,19 @@ export function PlayWorkspace({
                 </div>
               </div>
             )}
-          </aside>
+          </m.aside>
         )}
 
         {/* Center Stage: Mobile Device Viewport */}
         <section className={cn("flex flex-col items-center justify-start bg-[#f9f8f5] lg:py-6", reviewMode && "lg:border-r lg:border-[#e5e2da]")}>
           {loading || !workDoc ? (
             <div className="flex h-[calc(100dvh-52px)] w-full items-center justify-center bg-[#121316] text-xs text-[#8c8a84] lg:h-[720px] lg:w-[375px] lg:rounded-[28px]">
-              {sessionError ? <p role="alert">{sessionError}</p> : "正在加载故事..."}
+              {sessionError ? (
+                <div className="space-y-3 text-center">
+                  <p role="alert">{sessionError}</p>
+                  <button className="underline" type="button" onClick={() => void startSession(selectedVersionId)}>重试</button>
+                </div>
+              ) : "正在加载故事..."}
             </div>
           ) : (
             <MobileWorkPlayer
@@ -376,10 +424,11 @@ export function PlayWorkspace({
               work={workDoc}
               currentPageId={currentPageId}
               gameplayState={gameplayState}
-              messages={messages}
+              messages={pendingMessage ? [...messages, pendingMessage] : messages}
+              animatedMessageId={pendingMessage?.id ?? latestReplyId}
               onExecuteAction={handleExecuteAction}
               onSendMessage={handleSendMessage}
-              sending={sending || actionBusy}
+              sending={sending}
               actionBusy={sending || actionBusy}
               toastMessage={toast}
               fullScreenOnMobile
@@ -389,7 +438,9 @@ export function PlayWorkspace({
 
         {/* Right Pane: Live State & Context Inspector */}
         {reviewMode && (
-          <section
+          <m.section
+            key={mobileDrawer === "inspector" ? "open" : "docked"}
+            {...inspectorMotion}
             className={cn(
               "bg-white",
               mobileDrawer === "inspector"
@@ -571,7 +622,7 @@ export function PlayWorkspace({
                 </div>
               )}
             </div>
-          </section>
+          </m.section>
         )}
       </main>
     </div>
