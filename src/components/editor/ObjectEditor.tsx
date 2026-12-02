@@ -193,7 +193,7 @@ function CharacterFields({ character, onChange }: {
     <Section title="角色信息">
       {characterFields.map((field) => (
         <TextField key={field.key} label={field.label} value={character[field.key]}
-          rows={"rows" in field ? field.rows : undefined} required={field.key !== "statusBadge"}
+          rows={"rows" in field ? field.rows : undefined} required={field.key !== "statusBadge" && field.key !== "avatar"}
           onChange={(value) => onChange({ ...character, [field.key]: value })} />
       ))}
     </Section>

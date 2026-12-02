@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { WORK_V1_INITIAL, WORK_V2_UI_MODIFIED, WORK_V3_FINAL } from "../src/db/seed-data.ts";
 import { validateAndPreviewPatch, validateWorkDocument } from "../src/lib/engine/patch.ts";
 import { generateAgentProposal } from "../src/lib/engine/agent.ts";
+import { createWorkDocument } from "../src/lib/engine/create-work.ts";
 import { evaluateLorebook } from "../src/lib/engine/lorebook.ts";
 import { buildTurnContext, executeWorkAction, getInitialWorkState, type SessionMessageRecord } from "../src/lib/engine/runtime.ts";
 import { budgetUnits, fallbackSummary, INPUT_BUDGET, MAX_PLAYER_INPUT, recallTerms, SUMMARY_BUDGET } from "../src/lib/engine/conversation-memory.ts";
@@ -291,4 +292,28 @@ test("Summary fallback preserves excerpts within the summary budget", () => {
   assert.match(summary, /先前的约定/);
   assert.match(summary, /约定 0/);
   assert.match(summary, /约定 11/);
+});
+
+
+test("New works use their own description as the opening, independent of the sample", () => {
+  const description = "末班车开走后，许照在失物招领处找到一把写着玩家名字的红伞。";
+  const doc = createWorkDocument({ title: "凌晨三点的失物招领处", description, characterName: "许照" });
+  assert.ok(validateWorkDocument(doc).document);
+  assert.equal(doc.character.name, "许照");
+  assert.equal(doc.character.avatar, "");
+  assert.equal(doc.pages[0].title, "许照 · 私信");
+  assert.deepEqual(doc.opening.messages.map((message) => message.content), [description]);
+  assert.deepEqual(doc.lorebook, []);
+  assert.deepEqual(getInitialWorkState(doc), {});
+  const turn = buildTurnContext({ work: doc, history: [], gameplayState: {}, userMessage: "红伞是谁送来的？" });
+  assert.ok(turn.systemPrompt.includes(description));
+  assert.doesNotMatch(JSON.stringify(doc), /下播|林小满|合租|房租/);
+});
+
+test("A title alone is enough to create a valid independent starter", () => {
+  const doc = createWorkDocument({ title: "我的新故事" });
+  assert.ok(validateWorkDocument(doc).document);
+  assert.equal(doc.character.name, "主角");
+  assert.equal(doc.opening.messages[0].sender, "character");
+  assert.equal(doc.pages[0].id, doc.opening.initialPageId);
 });

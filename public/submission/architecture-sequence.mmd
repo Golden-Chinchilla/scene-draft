@@ -1,0 +1,65 @@
+---
+config:
+  theme: base
+  look: classic
+  themeVariables:
+    fontFamily: 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
+    fontSize: '14px'
+    primaryColor: '#faf3ec'
+    primaryBorderColor: '#b98268'
+    primaryTextColor: '#211d19'
+    actorLineColor: '#b4a496'
+    signalColor: '#5b493d'
+    signalTextColor: '#211d19'
+    labelBoxBkgColor: '#f7ede3'
+    labelBoxBorderColor: '#c49279'
+    labelTextColor: '#753821'
+    loopTextColor: '#753821'
+    sequenceNumberColor: '#fffaf5'
+  sequence:
+    actorMargin: 45
+    width: 115
+    height: 40
+    messageMargin: 28
+    mirrorActors: false
+---
+sequenceDiagram
+    accTitle: 一次 AI 修改如何进入试玩
+    accDescr: 从生成提案与发布校验到试玩会话与模型回复，包含校验失败后的重新生成。
+    autonumber
+    actor Author as 创作者
+    participant Editor as 编辑器与提案 API
+    participant Store as SQLite
+    participant Runtime as 试玩运行时
+    participant Model as AI 模型
+
+    Author->>Editor: 提交修改指令
+    Editor->>Store: 读取草稿和修订号
+    Editor->>Model: 生成结构化修改
+    Model-->>Editor: 返回修改操作
+    Editor-->>Author: 展示变更预览和预校验结果
+
+    loop 直到发布或终止
+        Author->>Editor: 审阅并确认应用
+        Editor->>Store: 读取最新草稿与修订号
+        alt 校验失败
+            Editor-->>Author: 返回 409 与恢复建议
+            Author->>Editor: 基于最新草稿重新生成
+            Editor-->>Author: 返回新提案供审核
+        else 校验通过
+            Editor->>Store: 同一事务更新草稿并新增发布版本
+            Editor-->>Author: 返回可试玩的 versionId
+        end
+    end
+
+    opt 已发布新版本
+        Author->>Runtime: 打开发布版本
+        Runtime->>Store: 按版本读取作品，创建会话
+        Runtime-->>Author: 展示场景和互动入口
+        Author->>Runtime: 点击茶几热区
+        Runtime->>Store: 保存动作状态与场景事件
+        Author->>Runtime: 返回私信并发送消息
+        Runtime->>Model: 发送游玩状态、对话与世界书
+        Model-->>Runtime: 返回角色回复
+        Runtime-->>Author: 展示回复和本轮追踪
+    end

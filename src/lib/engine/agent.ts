@@ -296,14 +296,15 @@ export async function generateAgentProposal(params: {
   doc: WorkDocument;
   instruction: string;
   simulateFailure?: SimulateFailureMode;
+  demoWork?: boolean;
 }): Promise<{
   payload: AgentProposalPayload;
   mode: "live_llm" | "local_rule_fallback" | "simulated_failure";
   modelUsed: string;
 } | null> {
-  const { doc, instruction, simulateFailure = "none" } = params;
+  const { doc, instruction, simulateFailure = "none", demoWork = false } = params;
 
-  if (simulateFailure !== "none") {
+  if (demoWork && simulateFailure !== "none") {
     return {
       payload: buildSimulatedFailureProposal(doc, simulateFailure),
       mode: "simulated_failure",
@@ -313,7 +314,7 @@ export async function generateAgentProposal(params: {
 
   const llm = getLanguageModel("agent");
   if (!llm) {
-    const payload = buildDeterministicFallbackProposal(doc, instruction);
+    const payload = demoWork ? buildDeterministicFallbackProposal(doc, instruction) : null;
     return payload && {
       payload,
       mode: "local_rule_fallback",
@@ -329,9 +330,9 @@ export async function generateAgentProposal(params: {
     "核心约束：",
     "1. 只输出最小必要变更（operations），不要重写无关部分。",
     "2. 如果创作者要求局部调整 UI 入口（例如把按钮改成桌面热区），必须复用 work.actions 中已有的 actionId，并将复用的 ID 列入 reusedActions，同时用 remove_scene_element 移除旧按钮、upsert_scene_element 添加热区。",
-    "3. 新增客厅场景时，使用 backgroundImage: '/assets/scene-living-room.jpg'。私信入口、放下夜宵、返回私信各绑定一个动作，首次定义放下夜宵动作时用 action_put_midnight_snack。已有动作可以复用，缺失的动作必须在同一提案里分别用 upsert_action 定义。",
-    "4. 返回前逐项检查本提案新增或修改页面上的 actionId。每个 ID 都必须精确匹配当前 work.actions 的键或本提案的 upsert_action.action.id。所有 navigate.targetPageId 都必须指向已有页面或本提案新增的页面。",
-    "5. 新增世界书条目时，必须定义清晰的 trigger.mode 和 trigger.keywords（若为关键词模式）。",
+    ...(demoWork ? ["新增客厅场景时，使用 backgroundImage: '/assets/scene-living-room.jpg'。私信入口、放下夜宵、返回私信各绑定一个动作，首次定义放下夜宵动作时用 action_put_midnight_snack。已有动作可以复用，缺失的动作必须在同一提案里分别用 upsert_action 定义。"] : []),
+    "3. 返回前逐项检查本提案新增或修改页面上的 actionId。每个 ID 都必须精确匹配当前 work.actions 的键或本提案的 upsert_action.action.id。所有 navigate.targetPageId 都必须指向已有页面或本提案新增的页面。",
+    "4. 新增世界书条目时，必须定义清晰的 trigger.mode 和 trigger.keywords（若为关键词模式）。",
   ].join("\n");
 
   const userPrompt = [
@@ -355,7 +356,7 @@ export async function generateAgentProposal(params: {
       modelUsed: llm.config.model,
     };
   } catch {
-    const payload = buildDeterministicFallbackProposal(doc, instruction);
+    const payload = demoWork ? buildDeterministicFallbackProposal(doc, instruction) : null;
     return payload && {
       payload,
       mode: "local_rule_fallback",

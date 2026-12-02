@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import { ArrowLeft, Loader2, RefreshCw } from "lucide-react";
 import { MobileWorkPlayer } from "@/components/mobile/MobileWorkPlayer";
 import { executeWorkAction, getInitialWorkState, type SessionMessageRecord } from "@/lib/engine/runtime";
@@ -833,7 +834,7 @@ export function EditorStudio({
             </div>
 
             {/* Workflow Preset Chips */}
-            {reviewMode && (
+            {reviewMode && workId === DEFAULT_WORK_ID && (
               <div className="mb-3 space-y-2">
                 <div className="flex flex-wrap gap-1.5">
                   <button
@@ -903,7 +904,7 @@ export function EditorStudio({
                 value={instruction}
                 onChange={(e) => setInstruction(e.target.value)}
                 aria-label="想让 AI 修改什么"
-                placeholder="例如：给主角加一段更轻松的开场白"
+                placeholder="例如：把主角的说话风格改得更轻松"
                 className="w-full resize-none rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
               />
               <div className="flex justify-end">

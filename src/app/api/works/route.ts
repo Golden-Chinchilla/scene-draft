@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { db, ensureDbReady, withDbWrite } from "@/db";
 import { workDrafts, works, workVersions } from "@/db/schema";
-import { WORK_V1_INITIAL } from "@/db/seed-data";
+import { createWorkDocument } from "@/lib/engine/create-work";
 import { resolveLlmConfig } from "@/lib/llm/client";
 import { createId } from "@/lib/utils";
 import { z } from "zod";
@@ -59,13 +59,7 @@ export async function POST(req: Request) {
   const versionId = createId("ver");
   const slug = `${workId}-${Math.random().toString(36).slice(2, 6)}`;
 
-  const doc = JSON.parse(JSON.stringify(WORK_V1_INITIAL)) as typeof WORK_V1_INITIAL;
-  doc.meta.title = parsed.data.title;
-  doc.meta.description = parsed.data.description || "新建的 AI 互动作品草稿";
-  if (parsed.data.characterName) {
-    doc.character.name = parsed.data.characterName;
-    doc.pages[0].title = `${parsed.data.characterName} · 私信`;
-  }
+  const doc = createWorkDocument(parsed.data);
 
   await withDbWrite(() => db.batch([
     db.insert(works).values({

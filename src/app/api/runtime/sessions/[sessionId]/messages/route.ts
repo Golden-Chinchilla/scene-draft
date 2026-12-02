@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { generateText } from "ai";
 import { db, ensureDbReady, withDbTransaction } from "@/db";
 import { loadConversationMemory } from "@/db/conversation-memory";
+import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import {
   playSessions,
   sessionMessages,
@@ -137,6 +138,9 @@ export async function POST(
   }
 
   if (!replyText) {
+    if (session.workId !== DEFAULT_WORK_ID) {
+      return NextResponse.json({ error: "角色暂时无法回复，请稍后重试。" }, { status: 503 });
+    }
     replyText = buildContextAwareFallbackReply({
       state: gameplayState,
       injectedLorebookTitles: assembled.lorebookEvaluations

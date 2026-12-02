@@ -21,34 +21,12 @@
 
 ## 2. 一次 AI 修改进入试玩的完整链路
 
-```mermaid
-sequenceDiagram
-    actor Creator as 创作者 (Editor UI)
-    participant AgentAPI as Agent Propose API
-    participant Validator as Patch & Semantic Validator
-    participant DB as SQLite (Drafts / Versions)
-    participant Runtime as Player Runtime & LLM
+![一次 AI 修改如何进入试玩](../public/submission/architecture-sequence.svg)
 
-    Creator->>AgentAPI: 1. 输入修改指令 (如: 按钮移到茶几热区)
-    AgentAPI->>DB: 读取当前 work_drafts (revision = N)
-    AgentAPI->>AgentAPI: 调用 LLM Structured Output 生成 PatchOperation[]
-    AgentAPI->>Validator: 2. 预校验 (Zod + 引用完整性 + 乐观锁)
-    Validator-->>Creator: 返回 Diff 预览、复用动作列表与校验报告
+[Mermaid 时序图源码](../public/submission/architecture-sequence.mmd)与交付页共用。修改源码后，在项目根目录重新生成 SVG。
 
-    Creator->>AgentAPI: 3. 审核后点击「应用并发布新版本」
-    AgentAPI->>Validator: 4. 针对最新 DB 草稿二次校验
-    alt 校验失败 (如 MISSING_ACTION_REF / STALE_DRAFT)
-        Validator-->>Creator: 返回 409 + 错误码与恢复建议 (草稿与旧版本不变)
-    else 校验通过
-        AgentAPI->>DB: 更新 work_drafts (revision = N+1) 并插入不可变 work_versions
-        AgentAPI-->>Creator: 返回新 versionId
-    end
-
-    Creator->>Runtime: 5. 打开 /play/[versionId] 试玩
-    Runtime->>DB: 只读加载指定 version 快照，创建 play_session
-    Runtime->>Runtime: 执行客厅热区动作 -> 更新 stateJson + 追加 system_event
-    Runtime->>Runtime: 回到私信发消息 -> 评估 Lorebook -> 组装 Prompt 调用真实 LLM
-    Runtime-->>Creator: 返回角色回复 + Context Inspector 审计追踪
+```bash
+npx --yes --package=@mermaid-js/mermaid-cli@12.2.0 -- mmdc -i public/submission/architecture-sequence.mmd -o public/submission/architecture-sequence.svg -b transparent
 ```
 
 ---

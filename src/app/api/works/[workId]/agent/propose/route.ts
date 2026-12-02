@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db, ensureDbReady, withDbWrite } from "@/db";
 import { agentProposals, workDrafts } from "@/db/schema";
+import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import { generateAgentProposal, type SimulateFailureMode } from "@/lib/engine/agent";
 import { validateAndPreviewPatch } from "@/lib/engine/patch";
 import { type WorkDocument } from "@/lib/schema/work";
@@ -16,8 +17,9 @@ export async function POST(
   const body = (await req.json().catch(() => null)) ?? {};
 
   const instruction = typeof body.instruction === "string" ? body.instruction.trim() : "";
+  const demoWork = workId === DEFAULT_WORK_ID;
   const simulateFailure: SimulateFailureMode =
-    body.simulateFailure === "missing_action" || body.simulateFailure === "stale_draft"
+    demoWork && (body.simulateFailure === "missing_action" || body.simulateFailure === "stale_draft")
       ? body.simulateFailure
       : "none";
 
@@ -46,6 +48,7 @@ export async function POST(
     doc: currentDoc,
     instruction: effectiveInstruction,
     simulateFailure,
+    demoWork,
   });
 
   if (!generated) {

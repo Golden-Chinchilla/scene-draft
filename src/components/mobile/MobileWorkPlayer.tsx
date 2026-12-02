@@ -131,6 +131,16 @@ export function MobileWorkPlayer({
   );
 }
 
+function CharacterAvatar({ avatar, name, className }: { avatar: string; name: string; className: string }) {
+  return avatar ? (
+    <img src={avatar} alt={name} className={cn("rounded-full object-cover", className)} />
+  ) : (
+    <span aria-hidden="true" className={cn("grid place-items-center rounded-full bg-[#323039] text-xs font-medium text-[#f3f2ee]", className)}>
+      {Array.from(name)[0]}
+    </span>
+  );
+}
+
 function DmChatRenderer({
   work,
   page,
@@ -171,11 +181,7 @@ function DmChatRenderer({
       <div className="flex shrink-0 items-center justify-between border-b border-[#24262c] bg-[#16181c] px-4 py-3">
         <div className="flex items-center gap-2.5">
           <div className="relative">
-            <img
-              src={work.character.avatar}
-              alt={work.character.name}
-              className="h-9 w-9 rounded-full border border-[#2d3038] object-cover"
-            />
+            <CharacterAvatar avatar={work.character.avatar} name={work.character.name} className="h-9 w-9 border border-[#2d3038]" />
             <span className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-[#16181c] bg-[#22c55e]" />
           </div>
           <div>
@@ -235,18 +241,14 @@ function DmChatRenderer({
           if (msg.sender === "character") {
             return (
               <div key={msg.id} className="flex items-start gap-2.5">
-                <img
-                  src={work.character.avatar}
-                  alt={work.character.name}
-                  className="mt-0.5 h-7 w-7 shrink-0 rounded-full object-cover"
-                />
+                <CharacterAvatar avatar={work.character.avatar} name={work.character.name} className="mt-0.5 h-7 w-7 shrink-0" />
                 <div className="max-w-[78%]">
                   <div className="rounded-xl rounded-tl-sm border border-[#2a2d34] bg-[#1e2025] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#f3f2ee]">
                     {msg.content}
                   </div>
-                  <div className="mt-1 pl-1 font-mono text-[10px] text-[#7a7872]">
-                    {msg.timestampLabel}
-                  </div>
+                  {msg.timestampLabel && (
+                    <div className="mt-1 pl-1 font-mono text-[10px] text-[#7a7872]">{msg.timestampLabel}</div>
+                  )}
                 </div>
               </div>
             );
@@ -266,11 +268,7 @@ function DmChatRenderer({
 
         {sending && (
           <div className="flex items-center gap-2.5 text-xs text-[#8c8a84]">
-            <img
-              src={work.character.avatar}
-              alt={work.character.name}
-              className="h-7 w-7 rounded-full object-cover"
-            />
+            <CharacterAvatar avatar={work.character.avatar} name={work.character.name} className="h-7 w-7" />
             <div className="flex items-center gap-1.5 rounded-xl border border-[#2a2d34] bg-[#1e2025] px-3 py-2">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#b4b0a8]" />
               <span>正在输入...</span>

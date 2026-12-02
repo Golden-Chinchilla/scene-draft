@@ -32,10 +32,9 @@ export default function SubmissionPage() {
         <div className={styles.headerInner}>
           <Link href="/" className={styles.brand}>SceneDraft</Link>
           <nav className={styles.navigation} aria-label="交付页导航">
-            <a href="#recording">录屏</a>
-            <a href="#architecture">架构</a>
-            <a href="#extension">扩展示例</a>
-            <a href="#project">源码与试玩</a>
+            <a href="#project">源码与运行说明</a>
+            <a href="#architecture">架构说明</a>
+            <a href="#recording">创作与试玩记录</a>
           </nav>
           <Link href="/" className={styles.back}><ArrowLeft aria-hidden="true" size={15} /> 工作台</Link>
         </div>
@@ -44,24 +43,40 @@ export default function SubmissionPage() {
       <main className={styles.container}>
         <div className={styles.intro}>
           <h1>SceneDraft 项目交付</h1>
-          <p>《我的合租室友是主播》的创作过程、试玩结果与实现说明。</p>
         </div>
 
-        <section className={styles.section} id="recording" aria-labelledby="recording-title">
+        <section className={styles.section} id="project" aria-labelledby="project-title">
           <div className={styles.sectionHead}>
-            <h2 id="recording-title">创作与试玩记录</h2>
-            <p>点击章节可跳到对应操作。录屏含画面字幕和光标轨迹。</p>
+            <h2 id="project-title">源码与运行说明</h2>
+            <a className={styles.source} href="https://github.com/Golden-Chinchilla/scene-draft">
+              <GitFork aria-hidden="true" size={16} /> 查看源码 <ArrowUpRight aria-hidden="true" size={16} />
+            </a>
           </div>
-          <Recording />
+          <div className={styles.versionLinks}>
+            {versions.map(({ id, name, detail }) => (
+              <Link href={`/play/${id}`} key={id}>
+                <span><strong>{name}</strong><small>{detail}</small></span>
+                <ArrowUpRight aria-hidden="true" size={18} />
+              </Link>
+            ))}
+          </div>
+          <details className={`${styles.disclosure} ${styles.runInstructions}`}>
+            <summary>本地运行与验证 <ChevronDown aria-hidden="true" size={16} /></summary>
+            <div>
+              <ol>
+                <li>克隆源码后执行 <code>pnpm install</code> 和 <code>pnpm dev</code>。</li>
+                <li>真实模型通过服务端的 <code>LLM_API_KEY</code> 配置。将项目密钥写入本地 <code>.env.local</code>。</li>
+                <li>进入<a href={`/editor/${DEFAULT_WORK_ID}?review=1`}>编辑器验收视图</a>验证提案与失败恢复。打开<a href={`/play/${VERSION_V3_ID}?review=1`}>最终版验收视图</a>，对照「免单券」命中及实际模型上下文。</li>
+                <li>执行 <code>pnpm test</code> 运行引擎测试。</li>
+              </ol>
+            </div>
+          </details>
         </section>
 
         <section className={styles.section} id="architecture" aria-labelledby="architecture-title">
           <div className={styles.sectionHead}>
-            <h2 id="architecture-title">一次 AI 修改如何进入试玩</h2>
-            <p>点选流程节点，查看每一步处理的数据和校验结果。</p>
+            <h2 id="architecture-title">架构说明</h2>
           </div>
-          <ArchitectureFlow />
-
           <h3 className={styles.subheading}>核心数据与读写边界</h3>
           <div className={styles.boundaries}>
             {boundaries.map(({ title, data, responsibility, boundary }) => (
@@ -85,42 +100,22 @@ export default function SubmissionPage() {
               <p>每次发布都多存一份作品。这个存储成本换来稳定的试玩链接，进行中的编辑和失败提案都不会影响已发布的版本。</p>
             </article>
           </div>
-        </section>
-
-        <section className={styles.section} id="extension" aria-labelledby="extension-title">
-          <div className={styles.sectionHead}>
-            <h2 id="extension-title">扩展示例：新增深夜阳台</h2>
-            <p>比较复用布局和新增布局的改动范围，再点右侧示例验证状态变化。</p>
-          </div>
-          <ExtensionExample />
-        </section>
-
-        <section className={styles.section} id="project" aria-labelledby="project-title">
-          <div className={styles.sectionHead}>
-            <h2 id="project-title">源码、运行与试玩</h2>
-            <a className={styles.source} href="https://github.com/Golden-Chinchilla/scene-draft">
-              <GitFork aria-hidden="true" size={16} /> 查看源码 <ArrowUpRight aria-hidden="true" size={16} />
-            </a>
-          </div>
-          <div className={styles.versionLinks}>
-            {versions.map(({ id, name, detail }) => (
-              <Link href={`/play/${id}`} key={id}>
-                <span><strong>{name}</strong><small>{detail}</small></span>
-                <ArrowUpRight aria-hidden="true" size={18} />
-              </Link>
-            ))}
-          </div>
-          <details className={styles.runInstructions}>
-            <summary>本地运行与验证 <ChevronDown aria-hidden="true" size={16} /></summary>
-            <div>
-              <ol>
-                <li>克隆源码后执行 <code>pnpm install</code> 和 <code>pnpm dev</code>。</li>
-                <li>真实模型通过服务端的 <code>LLM_API_KEY</code> 配置。将项目密钥写入本地 <code>.env.local</code>。</li>
-                <li>进入<a href={`/editor/${DEFAULT_WORK_ID}?review=1`}>编辑器验收视图</a>验证提案与失败恢复。打开<a href={`/play/${VERSION_V3_ID}?review=1`}>最终版验收视图</a>，对照「免单券」命中及实际模型上下文。</li>
-                <li>执行 <code>pnpm test</code> 运行引擎测试。</li>
-              </ol>
-            </div>
+          <details className={styles.disclosure}>
+            <summary>Mermaid 时序图与校验流程 <ChevronDown aria-hidden="true" size={16} /></summary>
+            <div className={styles.disclosureContent}><ArchitectureFlow /></div>
           </details>
+          <details className={styles.disclosure} id="extension">
+            <summary>扩展示例：新增深夜阳台 <ChevronDown aria-hidden="true" size={16} /></summary>
+            <div className={styles.disclosureContent}><ExtensionExample /></div>
+          </details>
+        </section>
+
+        <section className={styles.section} id="recording" aria-labelledby="recording-title">
+          <div className={styles.sectionHead}>
+            <h2 id="recording-title">创作与试玩记录</h2>
+            <p>带字幕和光标轨迹，可按章节播放。</p>
+          </div>
+          <Recording />
         </section>
       </main>
     </div>

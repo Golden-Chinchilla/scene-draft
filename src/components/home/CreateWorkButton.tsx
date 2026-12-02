@@ -70,13 +70,14 @@ export function CreateWorkButton() {
             </div>
             <div className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#5c5952]">
+                <label htmlFor="work-name" className="mb-1.5 block text-xs font-medium text-[#5c5952]">
                   作品名称
                 </label>
                 <input
                   type="text"
                   required
                   maxLength={60}
+                  id="work-name"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="例如：深夜便利店奇遇"
@@ -84,28 +85,30 @@ export function CreateWorkButton() {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#5c5952]">
+                <label htmlFor="character-name" className="mb-1.5 block text-xs font-medium text-[#5c5952]">
                   主角名
                 </label>
                 <input
                   type="text"
                   maxLength={30}
+                  id="character-name"
                   value={characterName}
                   onChange={(e) => setCharacterName(e.target.value)}
-                  placeholder="默认：林小满"
+                  placeholder="默认：主角"
                   className="w-full rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-[#5c5952]">
+                <label htmlFor="work-description" className="mb-1.5 block text-xs font-medium text-[#5c5952]">
                   简介
                 </label>
                 <textarea
                   rows={2}
                   maxLength={300}
+                  id="work-description"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="简短描述故事开场与设定..."
+                  placeholder="填写故事背景，这段文字会作为开场旁白。"
                   className="w-full resize-none rounded-md border border-[#e5e2da] bg-white px-3 py-2 text-xs text-[#171614] placeholder:text-[#8c887e] outline-none transition-colors duration-150 focus:border-[#171614]"
                 />
               </div>

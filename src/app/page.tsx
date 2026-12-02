@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { desc } from "drizzle-orm";
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight, BookOpen, ChevronDown } from "lucide-react";
 import { db, ensureDbReady } from "@/db";
 import { works, workVersions } from "@/db/schema";
+import { DEFAULT_WORK_ID } from "@/db/seed-data";
 import { CreateWorkButton } from "@/components/home/CreateWorkButton";
 import { displayVersionLabel } from "@/lib/utils";
 
@@ -57,11 +58,17 @@ export default async function HomePage() {
                 {/* Work Header */}
                 <div className="flex flex-col justify-between gap-4 p-6 sm:flex-row sm:items-center">
                   <div className="flex items-start gap-4">
-                    <img
-                      src="/assets/avatar-linxiaoman.jpg"
-                      alt={work.title}
-                      className="h-12 w-12 shrink-0 rounded-lg border border-[#e5e2da] object-cover"
-                    />
+                    {work.id === DEFAULT_WORK_ID ? (
+                      <img
+                        src="/assets/avatar-linxiaoman.jpg"
+                        alt=""
+                        className="h-12 w-12 shrink-0 rounded-lg border border-[#e5e2da] object-cover"
+                      />
+                    ) : (
+                      <span aria-hidden="true" className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border border-[#e5e2da] bg-[#f9f8f5] text-[#5c5952]">
+                        <BookOpen size={18} />
+                      </span>
+                    )}
                     <div className="min-w-0">
                       <h2 className="text-base font-semibold tracking-[-0.01em] text-[#171614]">
                         {work.title}
