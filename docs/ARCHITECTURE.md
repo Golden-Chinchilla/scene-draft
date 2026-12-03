@@ -16,6 +16,7 @@
 ### WorkDocument 关键建模
 - **多布局页面（`pages`）**：使用判别联合类型（`layout: "dm_chat" | "interactive_scene"`），同一份文档同时驱动私信聊天界面和带 2D 百分比坐标热区（`hotspot.rect`）的场景界面。
 - **动作与 UI 解耦（`actions`）**：所有状态变更、页面跳转、系统事件记录均声明在 `work.actions[actionId]` 中，UI 元素（按钮、热区、私信快捷入口）仅持有 `actionId` 引用。
+- `document_json` 保存完整的作品定义，7 个顶层字段和嵌套结构见 [WorkDocument Schema](../src/lib/schema/work.ts#L177)。
 
 ---
 

@@ -1,64 +1,87 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Code2, Database, MoonStar, RotateCcw, Workflow } from "lucide-react";
-import { useReducedMotion } from "motion/react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, MoonStar, RotateCcw } from "lucide-react";
 import { executeWorkAction, getInitialWorkState } from "@/lib/engine/runtime";
 import { balconyExample } from "./balcony-example";
 import styles from "./submission.module.css";
 
-type LayerStatus = "change" | "reuse";
-
-type ImpactMode = {
-  label: string;
-  summary: string;
-  layers: readonly {
-    id: string;
-    title: string;
-    subtitle: string;
-    status: LayerStatus;
-    badge: string;
-  }[];
-  items: readonly {
-    icon: typeof Database;
-    title: string;
-    detail: string;
-    marker: string;
-  }[];
-};
-
-const impacts: readonly ImpactMode[] = [
+const impacts = [
   {
     label: "复用场景布局",
-    summary: "新增「深夜阳台」这类互动场景时，只需补充作品数据，接口、执行器与渲染器全部零改动复用。",
-    layers: [
-      { id: "data", title: "作品数据", subtitle: "pages · actions · stateSchema", status: "change", badge: "新增数据" },
-      { id: "api", title: "API 路由", subtitle: "propose · apply · actions", status: "reuse", badge: "直接复用" },
-      { id: "engine", title: "校验与执行", subtitle: "validate · executeWorkAction", status: "reuse", badge: "直接复用" },
-      { id: "ui", title: "前端渲染", subtitle: "interactive_scene", status: "reuse", badge: "直接复用" },
-    ],
-    items: [
-      { icon: Database, title: "数据", detail: "新建阳台页面、私信入口和往返动作。看夜景热区绑定一个动作，写入状态并追加场景事件。", marker: "pages · actions · stateSchema" },
-      { icon: Workflow, title: "接口", detail: "沿用现有提案、应用与发布接口。试玩继续通过会话动作接口执行，发送私信时读取更新后的状态。", marker: "POST /api/runtime/sessions/[sessionId]/actions" },
-      { icon: Code2, title: "代码", detail: "新场景复用互动场景渲染器和现有动作执行器，只需提供背景素材与作品数据。", marker: "interactive_scene" },
+    summary: "新增阳台只需补充作品配置和素材。沿用现有 API、数据表结构和渲染器。",
+    rows: [
+      {
+        title: "数据库里的作品配置",
+        detail: "新增阳台页面、往返入口、看夜景动作和状态。发布时新增一条版本记录。",
+        location: "work_drafts.document_json → work_versions.document_json",
+        note: "pages、actions、stateSchema 是这份作品 JSON 内的字段。",
+      },
+      {
+        title: "后端接口",
+        detail: "玩家点击热区时，向现有会话动作接口提交 actionId。",
+        location: "POST /api/runtime/sessions/{sessionId}/actions",
+      },
+      {
+        title: "后端执行",
+        detail: "现有执行器更新「已看夜景」状态并记录场景事件。回到私信发消息时，服务端读取这些变化来组装上下文。",
+        location: "executeWorkAction → play_sessions.state_json、session_messages",
+      },
+      {
+        title: "前端界面",
+        detail: "按阳台配置画出背景、热区和返回按钮，复用客厅的渲染方式。",
+        location: "MobileWorkPlayer.tsx · interactive_scene",
+      },
     ],
   },
   {
     label: "新增布局类型",
-    summary: "如果要扩展全新的页面形态（如直播弹幕页 live_stream），则按边界依次扩展 Schema、校验与渲染分支，路由层仍保持复用。",
-    layers: [
-      { id: "data", title: "作品数据", subtitle: "PageDefinitionSchema", status: "change", badge: "扩展字段" },
-      { id: "api", title: "API 路由", subtitle: "propose · apply · sessions", status: "reuse", badge: "直接复用" },
-      { id: "engine", title: "校验与执行", subtitle: "upsert_page · 发布校验", status: "change", badge: "扩展校验" },
-      { id: "ui", title: "前端渲染", subtitle: "MobileWorkPlayer · Editor", status: "change", badge: "新增分支" },
-    ],
-    items: [
-      { icon: Database, title: "数据", detail: "例如做成直播弹幕页，给页面增加 live_stream 布局，以及所需的视频或弹幕字段。", marker: "PageDefinitionSchema" },
-      { icon: Workflow, title: "接口", detail: "现有路由继续负责提案、发布和会话。扩展提案支持的页面结构与引用校验，发布时覆盖新布局。", marker: "upsert_page · 发布校验" },
-      { icon: Code2, title: "代码", detail: "给试玩端增加直播页渲染分支，并让编辑器能配置新字段。已有状态和跳转动作仍可复用。", marker: "MobileWorkPlayer · PageEditorFields" },
+    summary: "如果新增直播弹幕页，需要扩展页面结构、校验、编辑器和试玩渲染。提案、发布和试玩沿用现有路由。",
+    rows: [
+      {
+        title: "数据库里的作品配置",
+        detail: "给 pages 中的页面定义增加直播布局及视频、弹幕字段。继续使用作品 JSON 保存。",
+        location: "PageDefinitionSchema → work_drafts.document_json",
+      },
+      {
+        title: "后端接口",
+        detail: "沿用现有提案、发布和试玩接口。提案的页面数据可以包含新增的布局类型。",
+        location: "POST /api/works/{workId}/agent/propose",
+      },
+      {
+        title: "后端校验",
+        detail: "扩展页面结构校验和动作引用检查，让新布局能通过提案审核和发布校验。",
+        location: "upsert_page · validateWorkDocument",
+      },
+      {
+        title: "前端界面",
+        detail: "编辑器增加视频与弹幕配置，试玩端增加对应的布局渲染。",
+        location: "PageEditorFields.tsx · MobileWorkPlayer.tsx",
+      },
     ],
   },
-];
+] as const;
+
+const hotspotSample = `// pages[].elements 中的热区配置节选
+{
+  kind: "hotspot",
+  label: "看夜景",
+  actionId: "watch_night_view",
+}
+
+// actions.watch_night_view.effects 中的效果节选
+{
+  type: "set_state",
+  key: "watched_night_view",
+  value: true,
+}`;
+
+const actionSample = `case "set_state": {
+  const before = nextState[effect.key];
+  nextState[effect.key] = effect.value;
+  stateChanges.push({ key: effect.key, before, after: effect.value });
+  break;
+}`;
 
 function initialExample() {
   return { page: balconyExample.opening.initialPageId, state: getInitialWorkState(balconyExample), event: "" };
@@ -67,7 +90,6 @@ function initialExample() {
 export function ExtensionExample() {
   const [mode, setMode] = useState(0);
   const [example, setExample] = useState(initialExample);
-  const reduceMotion = useReducedMotion();
   const current = impacts[mode];
   const onBalcony = example.page === "page_balcony";
   const watched = example.state.watched_night_view === true;
@@ -105,142 +127,81 @@ export function ExtensionExample() {
             </button>
           ))}
         </div>
-        <div className={styles.extensionLegend} aria-label="改动范围图例">
-          <span><i className={styles.extLegendChange} />需新增/扩展</span>
-          <span><i className={styles.extLegendReuse} />直接复用</span>
-        </div>
       </div>
 
-      {/* Visualized 4-Layer Extension Impact Flow */}
-      <div className={styles.extDiagramWrap}>
-        <p className={styles.extDiagramSummary}>{current.summary}</p>
-        <svg
-          className={styles.extDiagramSvg}
-          viewBox="0 0 920 112"
-          role="img"
-          aria-label={`扩展方式「${current.label}」的四层改动范围对比图`}
-        >
-          <defs>
-            <marker id="ext-arrow-change" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#a23311" />
-            </marker>
-            <marker id="ext-arrow-reuse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0f766e" />
-            </marker>
-          </defs>
+      <div id="extension-impact" aria-live="polite">
+        <p className={styles.extensionSummary}>{current.summary}</p>
+        <table className={styles.impactTable} aria-label={`${current.label}的改动范围`}>
+          <thead>
+            <tr>
+              <th scope="col">层级</th>
+              <th scope="col">具体变化</th>
+            </tr>
+          </thead>
+          <tbody>
+            {current.rows.map((row) => (
+              <tr key={row.title}>
+                <th scope="row">{row.title}</th>
+                <td>
+                  <p>{row.detail}</p>
+                  <code>{row.location}</code>
+                  {"note" in row && <p className={styles.impactNote}>{row.note}</p>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-          {current.layers.map((layer, idx) => {
-            const x = 12 + idx * 234;
-            const y = 14;
-            const w = 192;
-            const h = 84;
-            const isChange = layer.status === "change";
-            const stroke = isChange ? "#a23311" : "#0f766e";
-            const fill = isChange ? "#fff5ee" : "#f0fdfa";
-            const nextLayer = current.layers[idx + 1];
-            const arrowPath = `M ${x + w} ${y + h / 2} L ${x + 234} ${y + h / 2}`;
-            const nextIsChange = nextLayer?.status === "change";
-            const arrowStroke = isChange || nextIsChange ? "#a23311" : "#0f766e";
-
-            return (
-              <g key={`${mode}-${layer.id}`}>
-                {nextLayer && (
-                  <g>
-                    <path
-                      d={arrowPath}
-                      fill="none"
-                      stroke={arrowStroke}
-                      strokeWidth={2}
-                      strokeDasharray={isChange || nextIsChange ? undefined : "4 3"}
-                      markerEnd={isChange || nextIsChange ? "url(#ext-arrow-change)" : "url(#ext-arrow-reuse)"}
-                    />
-                    {!reduceMotion && (
-                      <circle r={3.6} fill={arrowStroke} stroke="#fff" strokeWidth={1.2}>
-                        <animateMotion
-                          dur="2.1s"
-                          begin={`${(idx * 0.45).toFixed(2)}s`}
-                          repeatCount="indefinite"
-                          path={arrowPath}
-                        />
-                      </circle>
-                    )}
-                  </g>
+      {mode === 0 && (
+        <div className={styles.extensionGrid}>
+          <div>
+            <details className={styles.extensionCode}>
+              <summary>
+                <span>查看代码 · 点一次「看夜景」发生了什么</span>
+                <ChevronDown aria-hidden="true" size={16} />
+              </summary>
+              <div className={styles.extensionCodeBody}>
+                <h4>1. 热区绑定动作</h4>
+                <p>热区和动作共用同一个 ID。点热区后，试玩端把这个 ID 发给动作接口。</p>
+                <pre><code>{hotspotSample}</code></pre>
+                <h4>2. 执行器更新状态</h4>
+                <p>执行器找到动作后按效果类型运行。正式试玩的动作接口把新状态写入 <code>play_sessions.state_json</code>，场景事件写入 <code>session_messages</code>。</p>
+                <pre><code>{actionSample}</code></pre>
+              </div>
+            </details>
+            <p className={styles.exampleNote}>交付页示例在浏览器内运行，正式试玩由服务端执行并保存进度。</p>
+          </div>
+          <div className={styles.sandbox}>
+            <div className={styles.sandboxHead}>
+              <span><MoonStar aria-hidden="true" size={16} /> 深夜阳台 · 互动示例</span>
+              <button type="button" onClick={() => setExample(initialExample())} aria-label="重置阳台示例">
+                <RotateCcw aria-hidden="true" size={15} />
+              </button>
+            </div>
+            <div className={styles.sandboxBody}>
+              <h3 aria-live="polite">{onBalcony ? "深夜阳台" : "林小满 · 私信"}</h3>
+              <p role="status">{example.event || (onBalcony ? "远处的楼还亮着几扇窗。" : "从私信进入阳台，试试场景动作。")}</p>
+              <div className={styles.sandboxActions}>
+                {onBalcony ? (
+                  <>
+                    <button type="button" disabled={watched} onClick={() => run("watch_night_view")}>
+                      {watched ? <><Check aria-hidden="true" size={14} /> 已看过夜景</> : "看夜景"}
+                    </button>
+                    <button type="button" onClick={() => run("return_to_dm")}><ArrowLeft aria-hidden="true" size={14} /> 回到私信</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => run("go_balcony")}>去深夜阳台 <ArrowRight aria-hidden="true" size={14} /></button>
                 )}
-
-                <rect
-                  x={x}
-                  y={y}
-                  width={w}
-                  height={h}
-                  rx={10}
-                  fill={fill}
-                  stroke={stroke}
-                  strokeWidth={isChange ? 2 : 1.5}
-                  strokeDasharray={isChange ? undefined : "5 3"}
-                />
-                <rect
-                  x={x + w - 68}
-                  y={y + 10}
-                  width={58}
-                  height={19}
-                  rx={9.5}
-                  fill={stroke}
-                />
-                <text
-                  x={x + w - 39}
-                  y={y + 23}
-                  textAnchor="middle"
-                  className={styles.nodeTagText}
-                >
-                  {layer.badge}
-                </text>
-                <text x={x + 14} y={y + 34} className={styles.nodeTitle}>
-                  {layer.title}
-                </text>
-                <text x={x + 14} y={y + 58} className={styles.nodeSub}>
-                  {layer.subtitle}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
-      </div>
-
-      <div className={styles.extensionGrid}>
-        <dl className={styles.impactList} id="extension-impact" aria-live="polite">
-          {current.items.map(({ icon: Icon, title, detail, marker }) => (
-            <div key={title}>
-              <Icon aria-hidden="true" size={18} />
-              <div><dt>{title}</dt><dd>{detail}</dd><code>{marker}</code></div>
+              </div>
             </div>
-          ))}
-        </dl>
-        <div className={styles.sandbox}>
-          <div className={styles.sandboxHead}>
-            <span><MoonStar aria-hidden="true" size={16} /> 深夜阳台 · 互动示例</span>
-            <button type="button" onClick={() => setExample(initialExample())} aria-label="重置阳台示例">
-              <RotateCcw aria-hidden="true" size={15} />
-            </button>
-          </div>
-          <div className={styles.sandboxBody}>
-            <h3 aria-live="polite">{onBalcony ? "深夜阳台" : "林小满 · 私信"}</h3>
-            <p role="status">{example.event || (onBalcony ? "远处的楼还亮着几扇窗。" : "从私信进入阳台，试试场景动作。")}</p>
-            <div className={styles.sandboxActions}>
-              {onBalcony ? (
-                <>
-                  <button type="button" disabled={watched} onClick={() => run("watch_night_view")}>
-                    {watched ? <><Check aria-hidden="true" size={14} /> 已看过夜景</> : "看夜景"}
-                  </button>
-                  <button type="button" onClick={() => run("return_to_dm")}><ArrowLeft aria-hidden="true" size={14} /> 回到私信</button>
-                </>
-              ) : (
-                <button type="button" onClick={() => run("go_balcony")}>去深夜阳台 <ArrowRight aria-hidden="true" size={14} /></button>
-              )}
+            <div className={styles.sandboxState}>
+              <code>watched_night_view</code>
+              <strong aria-live="polite">{String(watched)}</strong>
             </div>
           </div>
-          <div className={styles.sandboxState}><span>游玩状态</span><strong>{watched ? "已看过夜景" : "还没看夜景"}</strong></div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
