@@ -50,17 +50,6 @@ export default function SubmissionPage() {
           <DataModelDiagram />
           <DatabaseTableDetails />
 
-          <h3 className={styles.subheading}>两个设计取舍</h3>
-          <div className={styles.tradeoffs}>
-            <article>
-              <h4>结构化提案</h4>
-              <p>AI 的修改范围限于支持的操作类型，因此服务端能够逐项校验，创作者能审阅明细，局部交互也可以复用已有动作。</p>
-            </article>
-            <article>
-              <h4>草稿与发布版本分开保存</h4>
-              <p>每次发布都多存一份作品。这个存储成本换来稳定的试玩链接，进行中的编辑和失败提案都不会影响已发布的版本。</p>
-            </article>
-          </div>
           <h3 className={styles.subheading}>系统全景数据流</h3>
           <ArchitectureFlow />
           <details className={styles.disclosure} id="extension">
