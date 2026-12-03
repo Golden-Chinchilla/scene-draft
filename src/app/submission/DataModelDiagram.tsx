@@ -56,6 +56,7 @@ const FOCUS_OPTIONS: readonly { id: FocusId; label: string; caption: string }[] 
   },
 ];
 
+// Unified 3-tone palette: Rust (#a23311) for authoring/writes, Teal (#0f766e) for immutable snapshot isolation, Charcoal (#332e29) for runtime tables
 const TABLE_CARDS: readonly TableCard[] = [
   {
     id: "drafts",
@@ -63,11 +64,11 @@ const TABLE_CARDS: readonly TableCard[] = [
     tableName: "work_drafts",
     extraTables: "works · work_owners",
     x: 16,
-    y: 26,
-    w: 236,
-    h: 164,
+    y: 22,
+    w: 240,
+    h: 160,
     accent: "#a23311",
-    tint: "#fff6ef",
+    tint: "#fff8f4",
     fields: [
       { name: "work_id", note: "作品主键", key: "PK" },
       { name: "revision", note: "乐观锁修订号" },
@@ -82,11 +83,11 @@ const TABLE_CARDS: readonly TableCard[] = [
     domain: "AI 修改提案",
     tableName: "agent_proposals",
     x: 16,
-    y: 222,
-    w: 236,
-    h: 180,
-    accent: "#b45309",
-    tint: "#fffbeb",
+    y: 218,
+    w: 240,
+    h: 176,
+    accent: "#a23311",
+    tint: "#fff8f4",
     fields: [
       { name: "id", note: "提案主键", key: "PK" },
       { name: "work_id", note: "所属作品", key: "FK" },
@@ -99,14 +100,14 @@ const TABLE_CARDS: readonly TableCard[] = [
   },
   {
     id: "versions",
-    domain: "发布快照",
+    domain: "发布快照（不可变）",
     tableName: "work_versions",
-    x: 344,
+    x: 348,
     y: 112,
     w: 244,
     h: 176,
     accent: "#0f766e",
-    tint: "#f0fdfa",
+    tint: "#f2fbf9",
     fields: [
       { name: "id", note: "versionId", key: "PK" },
       { name: "work_id", note: "所属作品", key: "FK" },
@@ -121,12 +122,12 @@ const TABLE_CARDS: readonly TableCard[] = [
     id: "sessions",
     domain: "游玩会话",
     tableName: "play_sessions",
-    x: 680,
-    y: 26,
+    x: 684,
+    y: 22,
     w: 244,
-    h: 164,
-    accent: "#1d4ed8",
-    tint: "#eff6ff",
+    h: 160,
+    accent: "#332e29",
+    tint: "#faf9f6",
     fields: [
       { name: "id", note: "sessionId", key: "PK" },
       { name: "version_id", note: "绑定版本快照", key: "FK" },
@@ -141,12 +142,12 @@ const TABLE_CARDS: readonly TableCard[] = [
     domain: "会话记录与追踪（3 张子表）",
     tableName: "session_messages",
     extraTables: "session_memories · session_turn_traces",
-    x: 680,
-    y: 222,
-    w: 424,
-    h: 170,
-    accent: "#4338ca",
-    tint: "#eef2ff",
+    x: 684,
+    y: 218,
+    w: 420,
+    h: 176,
+    accent: "#332e29",
+    tint: "#faf9f6",
     fields: [
       { name: "session_messages", note: "player / character / system 场景事件", key: "FK" },
       { name: "session_memories", note: "长对话压缩摘要与检查点", key: "FK" },
@@ -160,77 +161,40 @@ const TABLE_CARDS: readonly TableCard[] = [
 const RELATIONS: readonly RelationEdge[] = [
   {
     id: "rel_prop_draft",
-    d: "M 134 222 L 134 190",
+    d: "M 136 218 L 136 182",
     label: "复核通过后写入",
-    labelX: 134,
-    labelY: 207,
-    color: "#b45309",
+    labelX: 136,
+    labelY: 200,
+    color: "#a23311",
     activeIn: ["all", "authoring"],
   },
   {
     id: "rel_draft_ver",
-    d: "M 252 108 C 296 108, 298 164, 344 164",
+    d: "M 256 104 C 300 104, 302 162, 348 162",
     label: "同事务追加快照",
-    labelX: 298,
-    labelY: 122,
+    labelX: 302,
+    labelY: 118,
     color: "#0f766e",
     activeIn: ["all", "publish"],
   },
   {
     id: "rel_ver_sess",
-    d: "M 588 164 C 632 164, 634 108, 680 108",
+    d: "M 592 162 C 636 162, 638 104, 684 104",
     label: "按 version_id 只读",
-    labelX: 634,
-    labelY: 122,
+    labelX: 638,
+    labelY: 118,
     color: "#0f766e",
     dashed: true,
     activeIn: ["all", "runtime"],
   },
   {
     id: "rel_sess_children",
-    d: "M 802 190 L 802 222",
-    label: "1 : N 写入消息与追踪",
-    labelX: 802,
-    labelY: 207,
-    color: "#4338ca",
+    d: "M 806 182 L 806 218",
+    label: "1 : N 写入事件与追踪",
+    labelX: 806,
+    labelY: 200,
+    color: "#332e29",
     activeIn: ["all", "runtime"],
-  },
-];
-
-const BOUNDARY_SUMMARIES: readonly {
-  focus: FocusId;
-  title: string;
-  tables: string;
-  responsibility: string;
-  boundary: string;
-}[] = [
-  {
-    focus: "authoring",
-    title: "作品草稿",
-    tables: "works · work_drafts · work_owners",
-    responsibility: "存储角色、页面、动作、状态定义与世界书（WorkDocument JSON）。",
-    boundary: "写入前核验 revision 乐观锁，防止并发覆盖。",
-  },
-  {
-    focus: "authoring",
-    title: "修改提案",
-    tables: "agent_proposals",
-    responsibility: "保存作者指令、PatchOperation[] 补丁明细与校验报告。",
-    boundary: "复核通过才写草稿；409 拦截时仅此表记为 failed。",
-  },
-  {
-    focus: "publish",
-    title: "发布版本",
-    tables: "work_versions",
-    responsibility: "每次发布冻结一份完整 WorkDocument，分配独立 versionId。",
-    boundary: "只追加不覆盖，试玩端按 version_id 稳定读取。",
-  },
-  {
-    focus: "runtime",
-    title: "游玩会话",
-    tables: "play_sessions · session_messages · session_memories · session_turn_traces",
-    responsibility: "分别保存页面与状态、对话与场景事件、摘要记忆和每轮 Prompt 追踪。",
-    boundary: "按 session_id 隔离写入，动作与对话只影响当前会话。",
   },
 ];
 
@@ -241,7 +205,7 @@ export function DataModelDiagram() {
 
   return (
     <div className={styles.erWrap}>
-      <div className={styles.erTop}>
+      <div className={styles.erHeader}>
         <div className={styles.erPills} role="group" aria-label="按读写边界高亮数据表">
           {FOCUS_OPTIONS.map((option) => (
             <button
@@ -261,22 +225,22 @@ export function DataModelDiagram() {
       <div className={styles.erCanvasWrap}>
         <svg
           className={styles.erSvg}
-          viewBox="0 0 1120 412"
+          viewBox="0 0 1120 408"
           role="img"
           aria-label="SceneDraft 核心数据库表结构与读写边界关系图"
         >
           <defs>
-            <marker id="er-arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#b45309" />
+            <marker id="er-arrow-rust" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#a23311" />
             </marker>
             <marker id="er-arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
               <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0f766e" />
             </marker>
-            <marker id="er-arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#4338ca" />
+            <marker id="er-arrow-ink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#332e29" />
             </marker>
             <marker id="er-arrow-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c5bcb0" />
+              <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c9c0b4" />
             </marker>
           </defs>
 
@@ -285,24 +249,24 @@ export function DataModelDiagram() {
             const active = rel.activeIn.includes(focus);
             const marker = !active
               ? "url(#er-arrow-dim)"
-              : rel.color === "#b45309"
-                ? "url(#er-arrow-amber)"
-                : rel.color === "#4338ca"
-                  ? "url(#er-arrow-indigo)"
+              : rel.color === "#a23311"
+                ? "url(#er-arrow-rust)"
+                : rel.color === "#332e29"
+                  ? "url(#er-arrow-ink)"
                   : "url(#er-arrow-teal)";
 
             return (
-              <g key={`${focus}-${rel.id}`} style={{ opacity: active ? 1 : 0.22 }}>
+              <g key={`${focus}-${rel.id}`} style={{ opacity: active ? 1 : 0.18 }}>
                 <path
                   d={rel.d}
                   fill="none"
-                  stroke={active ? rel.color : "#c5bcb0"}
-                  strokeWidth={active ? 2.2 : 1.4}
+                  stroke={active ? rel.color : "#c9c0b4"}
+                  strokeWidth={active ? 2.1 : 1.3}
                   strokeDasharray={rel.dashed ? "5 4" : undefined}
                   markerEnd={marker}
                 />
                 {active && !reduceMotion && (
-                  <circle r={3.8} fill={rel.color} stroke="#fff" strokeWidth={1.3}>
+                  <circle r={3.6} fill={rel.color} stroke="#fff" strokeWidth={1.3}>
                     <animateMotion dur="2.2s" repeatCount="indefinite" path={rel.d} />
                   </circle>
                 )}
@@ -313,7 +277,7 @@ export function DataModelDiagram() {
                   height={20}
                   rx={10}
                   fill="#fff"
-                  stroke={active ? rel.color : "#ded6ca"}
+                  stroke={active ? rel.color : "#e2dbd0"}
                   strokeWidth={1}
                 />
                 <text
@@ -321,7 +285,7 @@ export function DataModelDiagram() {
                   y={rel.labelY + 3.5}
                   textAnchor="middle"
                   className={styles.erRelText}
-                  fill={active ? rel.color : "#8c8378"}
+                  fill={active ? rel.color : "#9b9286"}
                 >
                   {rel.label}
                 </text>
@@ -333,7 +297,7 @@ export function DataModelDiagram() {
           {TABLE_CARDS.map((card) => {
             const active = card.activeIn.includes(focus);
             return (
-              <g key={card.id} style={{ opacity: active ? 1 : 0.34, transition: "opacity 0.2s ease" }}>
+              <g key={card.id} style={{ opacity: active ? 1 : 0.24, transition: "opacity 0.2s ease" }}>
                 <rect
                   x={card.x}
                   y={card.y}
@@ -341,15 +305,14 @@ export function DataModelDiagram() {
                   height={card.h}
                   rx={10}
                   fill={active ? card.tint : "#fdfcf9"}
-                  stroke={active ? card.accent : "#d8d0c4"}
-                  strokeWidth={active ? 1.8 : 1.1}
+                  stroke={active ? card.accent : "#ded7cc"}
+                  strokeWidth={active ? 1.6 : 1}
                 />
-                {/* Table Header */}
                 <path
                   d={`M ${card.x + 10} ${card.y} H ${card.x + card.w - 10} Q ${card.x + card.w} ${card.y} ${card.x + card.w} ${card.y + 10} V ${card.y + 42} H ${card.x} V ${card.y + 10} Q ${card.x} ${card.y} ${card.x + 10} ${card.y} Z`}
-                  fill={active ? card.accent : "#7e756b"}
+                  fill={active ? card.accent : "#8c8378"}
                 />
-                <text x={card.x + 12} y={card.y + 18} className={styles.erDomainText}>
+                <text x={card.x + 12} y={card.y + 17} className={styles.erDomainText}>
                   {card.domain}
                 </text>
                 <text x={card.x + 12} y={card.y + 34} className={styles.erTableText}>
@@ -357,7 +320,6 @@ export function DataModelDiagram() {
                   {card.extraTables ? ` (+ ${card.extraTables})` : ""}
                 </text>
 
-                {/* Columns */}
                 {card.fields.map((field, fIdx) => {
                   const rowY = card.y + 59 + fIdx * 18.5;
                   return (
@@ -393,14 +355,13 @@ export function DataModelDiagram() {
                   );
                 })}
 
-                {/* Footer boundary strip */}
                 <line
                   x1={card.x + 10}
                   y1={card.y + card.h - 26}
                   x2={card.x + card.w - 10}
                   y2={card.y + card.h - 26}
                   stroke={active ? card.accent : "#ded6ca"}
-                  strokeOpacity={0.28}
+                  strokeOpacity={0.22}
                 />
                 <text x={card.x + 12} y={card.y + card.h - 10} className={styles.erRuleText} fill={active ? card.accent : "#7d7469"}>
                   {card.rule}
@@ -409,22 +370,6 @@ export function DataModelDiagram() {
             );
           })}
         </svg>
-      </div>
-
-      {/* Concise table-backed boundary summary cards */}
-      <div className={styles.boundaries}>
-        {BOUNDARY_SUMMARIES.map((item) => (
-          <article
-            key={item.title}
-            className={styles.boundaryCard}
-            data-dim={focus !== "all" && focus !== item.focus}
-          >
-            <h4>{item.title}</h4>
-            <code className={styles.boundaryTables}>{item.tables}</code>
-            <p>{item.responsibility}</p>
-            <strong>{item.boundary}</strong>
-          </article>
-        ))}
       </div>
     </div>
   );

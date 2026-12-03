@@ -107,7 +107,6 @@ export function ArchitectureFlow() {
   const [scenarioId, setScenarioId] = useState<ScenarioId>(DEFAULT_SCENARIO_ID);
   const [phaseIndex, setPhaseIndex] = useState(0);
   const [selectedNodeId, setSelectedNodeId] = useState<NodeId | null>(null);
-  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
 
   // Pan & zoom state for narrow screens or detailed inspection
   const [zoom, setZoom] = useState(1);
@@ -146,27 +145,15 @@ export function ArchitectureFlow() {
     setScenarioId(nextId);
     setPhaseIndex(0);
     setSelectedNodeId(null);
-    setSelectedStepId(null);
   }
 
   function selectPhase(nextPhaseIndex: number) {
     setPhaseIndex(nextPhaseIndex);
     setSelectedNodeId(null);
-    setSelectedStepId(null);
   }
 
   function handleNodeSelect(nodeId: NodeId) {
     setSelectedNodeId(nodeId);
-    const matchingStep =
-      phaseSteps.find((s) => s.nodeId === nodeId) ??
-      phaseSteps.find((s) => s.secondaryNodes?.includes(nodeId)) ??
-      null;
-    setSelectedStepId(matchingStep ? matchingStep.id : null);
-  }
-
-  function handleStepChipSelect(step: TraceStep) {
-    setSelectedStepId(step.id);
-    setSelectedNodeId(step.nodeId);
   }
 
   function adjustZoom(delta: number) {
@@ -216,11 +203,10 @@ export function ArchitectureFlow() {
 
   // Inspector resolution
   const activeStep =
-    (selectedStepId ? phaseSteps.find((s) => s.id === selectedStepId) : null) ??
     (selectedNodeId
-      ? phaseSteps.find((s) => s.nodeId === selectedNodeId || s.secondaryNodes?.includes(selectedNodeId))
-      : null) ??
-    phaseSteps[0];
+      ? phaseSteps.find((s) => s.nodeId === selectedNodeId) ??
+        phaseSteps.find((s) => s.secondaryNodes?.includes(selectedNodeId))
+      : null) ?? phaseSteps[0];
 
   const inspectedNodeId = selectedNodeId ?? activeStep?.nodeId ?? "ui_player";
   const inspectedNode = SYSTEM_NODES_BY_ID[inspectedNodeId];
@@ -259,32 +245,32 @@ export function ArchitectureFlow() {
       };
 
   const loopDuration = Math.max(2.1, Math.min(3.4, totalEdgeSeq * 0.55));
+  const showContextCompare = scenario.id === "play-context";
 
   return (
     <div className={styles.panorama} id="system-demo" role="region" aria-label="系统全景数据流图">
-      {/* 1. Scenario Tabs */}
-      <div className={styles.panoramaTabs} role="tablist" aria-label="选择系统流程场景">
-        {TRACE_SCENARIOS.map((item) => {
-          const active = item.id === scenario.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={styles.panoramaTab}
-              onClick={() => selectScenario(item.id)}
-            >
-              <span className={styles.panoramaTabNum}>{item.order}</span>
-              <span>{item.title}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* 1. Light Header: Scenario Tabs + Phase Pills */}
+      <div className={styles.panoramaControlsHead}>
+        <div className={styles.panoramaTabs} role="tablist" aria-label="选择系统流程场景">
+          {TRACE_SCENARIOS.map((item) => {
+            const active = item.id === scenario.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={styles.panoramaTab}
+                onClick={() => selectScenario(item.id)}
+              >
+                <span className={styles.panoramaTabNum}>{item.order}</span>
+                <span>{item.title}</span>
+              </button>
+            );
+          })}
+        </div>
 
-      {/* 2. Option Selector + Summary + Zoom */}
-      <div className={styles.panoramaHeader}>
-        <div className={styles.panoramaMeta}>
+        <div className={styles.panoramaPhaseRow}>
           <div className={styles.phasePills} role="group" aria-label="选择要高亮循环的链路">
             {scenario.phases.map((phase, idx) => (
               <button
@@ -300,13 +286,24 @@ export function ArchitectureFlow() {
           </div>
           <p className={styles.panoramaSummary}>{scenario.summary}</p>
         </div>
+      </div>
 
-        <div className={styles.panoramaToolsRight}>
-          <div className={styles.panoramaLegend} aria-label="图例">
-            <span><i className={styles.legendPassed} />当前高亮循环</span>
-            <span><i className={styles.legendProtected} />隔离未改动</span>
-            <span><i className={styles.legendDim} />其余路径</span>
-          </div>
+      {/* 2. Unified Interactive SVG Panorama with Floating Zoom */}
+      <div
+        className={styles.canvasViewport}
+        data-zoomed={zoom > 1}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+      >
+        <div className={styles.floatingCanvasControls} data-interactive="true">
+          {zoom > 1 && (
+            <span className={styles.panHintInline}>
+              <Move size={11} aria-hidden="true" />
+              拖动查看
+            </span>
+          )}
           <div className={styles.zoomControls} role="group" aria-label="画布缩放">
             <button
               type="button"
@@ -337,23 +334,7 @@ export function ArchitectureFlow() {
             )}
           </div>
         </div>
-      </div>
 
-      {/* 3. Unified Interactive SVG Panorama */}
-      <div
-        className={styles.canvasViewport}
-        data-zoomed={zoom > 1}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
-      >
-        {zoom > 1 && (
-          <div className={styles.panHint}>
-            <Move size={12} aria-hidden="true" />
-            拖动画布查看细节
-          </div>
-        )}
         <div
           className={styles.canvasTransform}
           style={{
@@ -368,7 +349,7 @@ export function ArchitectureFlow() {
           >
             <defs>
               <marker id="arrow-dim" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#b7ada1" />
+                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#c5bcb0" />
               </marker>
               <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#a23311" />
@@ -398,9 +379,6 @@ export function ArchitectureFlow() {
                 <text x={lane.x + 14} y={33} className={styles.laneTitle}>
                   {lane.title}
                 </text>
-                <text x={lane.x + lane.w - 14} y={33} textAnchor="end" className={styles.laneSubtitle}>
-                  {lane.subtitle}
-                </text>
               </g>
             ))}
 
@@ -412,9 +390,9 @@ export function ArchitectureFlow() {
                   key={edge.id}
                   d={edge.d}
                   fill="none"
-                  stroke="#c7beb2"
-                  strokeWidth={1.25}
-                  strokeOpacity={0.22}
+                  stroke="#cec5b9"
+                  strokeWidth={1.15}
+                  strokeOpacity={0.18}
                   strokeDasharray={edge.direction === "read" ? "3 3" : undefined}
                   strokeLinecap="round"
                   markerEnd={getMarkerId(false, undefined)}
@@ -433,8 +411,8 @@ export function ArchitectureFlow() {
                     d={edge.d}
                     fill="none"
                     stroke={stroke}
-                    strokeWidth={2.45}
-                    strokeOpacity={0.92}
+                    strokeWidth={2.5}
+                    strokeOpacity={0.94}
                     strokeLinecap="round"
                     markerEnd={getMarkerId(true, meta.tone)}
                   />
@@ -475,10 +453,10 @@ export function ArchitectureFlow() {
                 ? "#0f766e"
                 : isActive
                   ? accent
-                  : "#d7cfc3";
+                  : "#dfd8cd";
 
-              const strokeWidth = isSelected ? 2.2 : isActive ? 1.9 : isProtected ? 1.8 : 1.1;
-              const opacity = isActive || isProtected ? 1 : 0.36;
+              const strokeWidth = isSelected ? 2.2 : isActive ? 1.9 : isProtected ? 1.8 : 1;
+              const opacity = isActive || isProtected ? 1 : 0.24;
 
               const uiBadge =
                 node.id === "ui_editor"
@@ -548,7 +526,6 @@ export function ArchitectureFlow() {
                     {node.subtitle}
                   </text>
 
-                  {/* Protected badge */}
                   {isProtected && (
                     <g>
                       <rect
@@ -570,7 +547,6 @@ export function ArchitectureFlow() {
                     </g>
                   )}
 
-                  {/* Sequence order badge for active nodes */}
                   {isActive && !isProtected && activeMeta && (
                     <g>
                       <circle cx={node.x + node.w - 17} cy={node.y + 21} r={9.5} fill={accent} />
@@ -585,7 +561,6 @@ export function ArchitectureFlow() {
                     </g>
                   )}
 
-                  {/* Live status badge inside UI nodes */}
                   {uiBadge && (
                     <g>
                       <rect
@@ -625,33 +600,13 @@ export function ArchitectureFlow() {
         </div>
       </div>
 
-      {/* 4. Clickable Sequence Strip for the Active Option */}
-      <div className={styles.sequenceStrip} role="group" aria-label="本段数据流经节点">
-        {phaseSteps.map((step, idx) => {
-          const isPicked = activeStep?.id === step.id && inspectedNodeId === step.nodeId;
-          return (
-            <button
-              key={step.id}
-              type="button"
-              className={styles.sequenceChip}
-              aria-pressed={isPicked}
-              data-tone={step.tone ?? "default"}
-              onClick={() => handleStepChipSelect(step)}
-            >
-              <span className={styles.sequenceIndex}>{idx + 1}</span>
-              <span>{step.shortLabel}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 5. Bottom Strip: Node Inspector + Context Comparison / Scenario Notes */}
-      <div className={styles.panoramaBottom}>
-        <div className={styles.inspectorCard}>
+      {/* 3. Streamlined Bottom Area: Node Inspector (+ Context Compare only on Play-Context) */}
+      <div className={styles.panoramaBottom} data-single={!showContextCompare}>
+        <div className={styles.inspectorPanel}>
           <div className={styles.inspectorHead}>
-            <div>
-              <span className={styles.inspectorLabel}>节点详情（点击画布节点或上方环节切换）</span>
+            <div className={styles.inspectorTitleRow}>
               <h5>{inspectedNode.title}</h5>
+              <code className={styles.inspectorCode}>{inspectorInfo.code}</code>
             </div>
             <span
               className={styles.inspectorStatePill}
@@ -661,8 +616,7 @@ export function ArchitectureFlow() {
               {inspectorBadgeText}
             </span>
           </div>
-          <code className={styles.inspectorCode}>{inspectorInfo.code}</code>
-          <EnterMotion key={`${scenario.id}-${safePhaseIndex}-${inspectedNodeId}-${activeStep?.id ?? ""}`} animateOnMount={false}>
+          <EnterMotion key={`${scenario.id}-${safePhaseIndex}-${inspectedNodeId}`} animateOnMount={false}>
             <dl className={styles.inspectorList}>
               <div>
                 <dt>输入</dt>
@@ -678,9 +632,14 @@ export function ArchitectureFlow() {
               </div>
             </dl>
           </EnterMotion>
+          {!showContextCompare && (
+            <p className={styles.inspectorHint}>
+              点击画布任意节点可查看对应代码与表读写 · <a href="#recording">观看真实操作录屏</a>
+            </p>
+          )}
         </div>
 
-        {scenario.id === "play-context" ? (
+        {showContextCompare && (
           <div className={styles.contextPanel}>
             <div className={styles.contextPreviewRow}>
               <div className={styles.miniPhone} data-screen={playerPreview?.screen ?? "scene"}>
@@ -713,7 +672,7 @@ export function ArchitectureFlow() {
               </div>
 
               <div className={styles.compareBox}>
-                <span className={styles.inspectorLabel}>私信两轮世界书对照（点击切换高亮）</span>
+                <span className={styles.inspectorLabel}>私信两轮世界书对照</span>
                 <button
                   type="button"
                   className={styles.compareItem}
@@ -721,7 +680,7 @@ export function ArchitectureFlow() {
                   onClick={() => selectPhase(1)}
                 >
                   <strong>第 1 轮 · 普通私信</strong>
-                  <span>读取好感 43 与放夜宵事件；免单券世界书 <em>未命中</em></span>
+                  <span>好感 43 与夜宵事件入上下文；免单券 <em>未命中</em></span>
                 </button>
                 <button
                   type="button"
@@ -731,31 +690,13 @@ export function ArchitectureFlow() {
                   onClick={() => selectPhase(2)}
                 >
                   <strong>第 2 轮 · 满崽请客</strong>
-                  <span>同样读取夜宵状态；命中关键词，<em>lore_secret_coupon 已注入</em></span>
+                  <span>命中关键词，<em>lore_secret_coupon 已注入</em></span>
                 </button>
               </div>
             </div>
           </div>
-        ) : (
-          <div className={styles.flowTrailCard}>
-            <span className={styles.inspectorLabel}>当前选中链路说明</span>
-            <p className={styles.flowLead}>{currentPhase.label}</p>
-            {scenario.id === "failure-recovery" ? (
-              <p className={styles.flowNote}>
-                校验拦截时仅更新 <code>agent_proposals</code> 为 <code>failed</code>，<code>work_drafts</code> 与 <code>work_versions</code> 保持未改动；切换到「② 旧版本不受影响」可看到旧快照照常启动，切换到「③ 重新绑定并发布」可看到修复后写入新版本。
-              </p>
-            ) : (
-              <p className={styles.flowNote}>
-                局部修改只替换场景元素并复用原有 <code>action_put_midnight_snack</code>；切换到「② 复核并发布快照」查看同事务写草稿与版本快照，切换到「③ 按版本 ID 打开试玩」查看独立会话初始化。
-              </p>
-            )}
-          </div>
         )}
       </div>
-
-      <p className={styles.traceFootnote}>
-        切换上方场景与阶段选项即可高亮循环对应链路 · 点击任意节点查看代码与表读写 · <a href="#recording">观看真实操作录屏</a>
-      </p>
     </div>
   );
 }

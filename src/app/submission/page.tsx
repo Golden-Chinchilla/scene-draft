@@ -63,8 +63,14 @@ export default function SubmissionPage() {
           </div>
           <h3 className={styles.subheading}>系统全景数据流</h3>
           <ArchitectureFlow />
-          <details className={styles.disclosure} id="extension" open>
-            <summary>扩展示例：新增深夜阳台 <ChevronDown aria-hidden="true" size={16} /></summary>
+          <details className={styles.disclosure} id="extension">
+            <summary>
+              <span>扩展示例：新增深夜阳台</span>
+              <span className={styles.disclosureHint}>
+                复用布局 vs 新增布局
+                <ChevronDown aria-hidden="true" size={16} />
+              </span>
+            </summary>
             <div className={styles.disclosureContent}><ExtensionExample /></div>
           </details>
         </section>
