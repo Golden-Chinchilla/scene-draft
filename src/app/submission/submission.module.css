@@ -789,9 +789,10 @@
   border-bottom: 1px solid var(--line);
 }
 
-.schemaColumns thead th:nth-child(1) { width: 46%; }
-.schemaColumns thead th:nth-child(2) { width: 22%; }
-.schemaColumns thead th:nth-child(3) { width: 32%; }
+.schemaColumns thead th:nth-child(1) { width: 28%; }
+.schemaColumns thead th:nth-child(2) { width: 13%; }
+.schemaColumns thead th:nth-child(3) { width: 17%; }
+.schemaColumns thead th:nth-child(4) { width: 42%; }
 
 .schemaColumns tbody :is(th, td) {
   padding: 7px 12px;
@@ -818,6 +819,38 @@
 .schemaColumns tbody td code {
   color: var(--rust);
   font-size: 11.5px;
+}
+
+.schemaRange {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+}
+
+.schemaEnums {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.schemaEnumPill {
+  padding: 1px 6px;
+  border: 1px solid #ead8cb;
+  border-radius: 4px;
+  background: var(--tint);
+  color: var(--rust);
+  font-size: 11px !important;
+  font-weight: 620;
+}
+
+.schemaRangeNote {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.schemaRangeEmpty {
+  color: #b7afa4;
 }
 
 /* Extension Example (Collapsible) */
