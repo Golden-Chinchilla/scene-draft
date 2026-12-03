@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { DEFAULT_WORK_ID } from "@/db/seed-data";
-import { ArrowLeft, Pencil, RefreshCw } from "lucide-react";
+import { ArrowLeft, Eye, Pencil, RefreshCw } from "lucide-react";
 import * as m from "motion/react-m";
 import { PressButton, useEnterMotion } from "@/components/InteractionMotion";
 import { MobileWorkPlayer } from "@/components/mobile/MobileWorkPlayer";
@@ -53,7 +53,11 @@ export function PlayWorkspace({
   const [gameplayState, setGameplayState] = useState<Record<string, StateValue>>({});
   const [messages, setMessages] = useState<SessionMessageRecord[]>([]);
   const [turnTraces, setTurnTraces] = useState<TurnTrace[]>([]);
-  const [selectedTraceIdx, setSelectedTraceIdx] = useState<number>(-1);
+  const [selectedTraceId, setSelectedTraceId] = useState("");
+  const [desktopTraceOpen, setDesktopTraceOpen] = useState(reviewMode);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [traceError, setTraceError] = useState(false);
+  const [traceRetry, setTraceRetry] = useState(0);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [latestReplyId, setLatestReplyId] = useState<string>();
@@ -64,9 +68,11 @@ export function PlayWorkspace({
   const [toast, setToast] = useState<string | null>(null);
   const [showRawPrompt, setShowRawPrompt] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState<"none" | "versions" | "inspector">("none");
+  const mobileTraceOpen = mobileDrawer === "inspector";
+  const traceOpen = desktopTraceOpen || mobileTraceOpen;
 
   const versionDrawerMotion = useEnterMotion(mobileDrawer === "versions");
-  const inspectorMotion = useEnterMotion(mobileDrawer === "inspector");
+  const inspectorMotion = useEnterMotion(mobileTraceOpen);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -84,7 +90,9 @@ export function PlayWorkspace({
     setMessages([]);
     setLatestReplyId(undefined);
     setTurnTraces([]);
-    setSelectedTraceIdx(-1);
+    setSelectedTraceId("");
+    setTraceLoading(false);
+    setTraceError(false);
     setShowRawPrompt(false);
     try {
       const storageKey = `scenedraft:session:${verId}`;
@@ -94,7 +102,7 @@ export function PlayWorkspace({
       } catch {}
       let data;
       if (savedId) {
-        const saved = await fetch(`/api/runtime/sessions/${encodeURIComponent(savedId)}${reviewMode ? "" : "?includeTraces=0"}`, { signal });
+        const saved = await fetch(`/api/runtime/sessions/${encodeURIComponent(savedId)}?includeTraces=0`, { signal });
         if (!saved.ok && saved.status !== 404) throw new Error("无法恢复试玩进度，请重试。");
         if (saved.ok) {
           const previous = await saved.json();
@@ -120,7 +128,6 @@ export function PlayWorkspace({
       setCurrentPageId(data.session.currentPageId);
       setGameplayState(data.session.state);
       setMessages(data.messages);
-      if (reviewMode) setTurnTraces(data.turnTraces ?? []);
     } catch (error) {
       if (!signal?.aborted) {
         setSessionError(error instanceof Error ? error.message : "故事加载失败");
@@ -128,13 +135,41 @@ export function PlayWorkspace({
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [reviewMode]);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     void startSession(selectedVersionId, controller.signal);
     return () => controller.abort();
   }, [selectedVersionId, startSession]);
+
+  useEffect(() => {
+    if (!traceOpen || !sessionId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const url = `/api/runtime/sessions/${encodeURIComponent(sessionId)}`;
+
+    async function loadTraces() {
+      setTraceLoading(true);
+      setTraceError(false);
+      try {
+        const response = await fetch(url, { signal });
+        if (!response.ok) throw new Error("无法加载上下文追踪");
+        const { turnTraces: savedTraces }: { turnTraces: TurnTrace[] } = await response.json();
+        if (signal.aborted) return;
+        setTurnTraces((current) => Array.from(
+          new Map([...savedTraces, ...current].map((trace) => [trace.id, trace])).values()
+        ));
+      } catch {
+        if (!signal.aborted) setTraceError(true);
+      } finally {
+        if (!signal.aborted) setTraceLoading(false);
+      }
+    }
+
+    void loadTraces();
+    return () => controller.abort();
+  }, [sessionId, traceOpen, traceRetry]);
 
   const busy = loading || sending || actionBusy;
   const canSendMessage = !busy && workDoc?.pages.some(
@@ -194,9 +229,9 @@ export function PlayWorkspace({
       }
       setLatestReplyId(data.assistantMessage.id);
       setMessages((prev) => [...prev, data.playerMessage, data.assistantMessage]);
-      if (reviewMode && data.trace) {
-        setTurnTraces((prev) => [...prev, data.trace]);
-        setSelectedTraceIdx(-1);
+      const trace: TurnTrace | undefined = data.trace;
+      if (trace) {
+        setTurnTraces((prev) => prev.some((item) => item.id === trace.id) ? prev : [...prev, trace]);
       }
       return true;
     } catch {
@@ -208,10 +243,7 @@ export function PlayWorkspace({
     }
   };
 
-  const activeTrace =
-    selectedTraceIdx >= 0 && selectedTraceIdx < turnTraces.length
-      ? turnTraces[selectedTraceIdx]
-      : turnTraces[turnTraces.length - 1] ?? null;
+  const activeTrace = turnTraces.find((trace) => trace.id === selectedTraceId) ?? turnTraces.at(-1);
   const traceIsLive = activeTrace?.providerMode === "live_llm";
 
   return (
@@ -256,21 +288,29 @@ export function PlayWorkspace({
               版本
             </PressButton>
           )}
-          {reviewMode && (
-            <PressButton
+          {([
+            { open: mobileTraceOpen, toggle: () => setMobileDrawer(mobileTraceOpen ? "none" : "inspector"), visibility: "lg:hidden" },
+            { open: desktopTraceOpen, toggle: () => setDesktopTraceOpen(!desktopTraceOpen), visibility: "hidden lg:inline-flex" },
+          ]).map(({ open, toggle, visibility }) => (
+            <button
+              key={visibility}
               type="button"
-              aria-expanded={mobileDrawer === "inspector"}
-              onClick={() => setMobileDrawer(mobileDrawer === "inspector" ? "none" : "inspector")}
+              aria-label={open ? "关闭上下文追踪" : "查看上下文追踪"}
+              aria-expanded={open}
+              aria-controls="play-context-inspector"
+              onClick={toggle}
               className={cn(
-                "rounded-md border px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-150 lg:hidden",
-                mobileDrawer === "inspector"
-                  ? "border-[#171614] bg-[#171614] text-white"
-                  : "border-[#e5e2da] bg-white text-[#171614]"
+                "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors duration-150",
+                visibility,
+                open
+                  ? "border-[#c2410c] bg-[#fff7ed] text-[#9a3412] hover:bg-[#ffedd5]"
+                  : "border-[#e5e2da] bg-white text-[#5c5952] hover:bg-[#f2f0eb] hover:text-[#171614]"
               )}
             >
-              上下文
-            </PressButton>
-          )}
+              <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">上下文追踪</span>
+            </button>
+          ))}
           <button
             type="button"
             onClick={() => {
@@ -297,7 +337,13 @@ export function PlayWorkspace({
       </header>
 
       {/* Main Layout: Full-bleed Mobile Player (< lg), 3-Column Hairline Studio (>= lg) */}
-      <main className={cn("grid flex-1 grid-cols-1", reviewMode && "lg:grid-cols-[260px_420px_1fr]")}>
+      <main className={cn(
+        "grid flex-1 grid-cols-1",
+        reviewMode && !desktopTraceOpen && "lg:grid-cols-[260px_minmax(0,1fr)]",
+        desktopTraceOpen && (reviewMode
+          ? "lg:grid-cols-[260px_420px_minmax(0,1fr)]"
+          : "lg:grid-cols-[420px_minmax(0,1fr)]")
+      )}>
         {/* Left Pane: Versions & Test Inputs */}
         {(reviewMode || mobileDrawer === "versions") && (
           <m.aside
@@ -408,7 +454,7 @@ export function PlayWorkspace({
         )}
 
         {/* Center Stage: Mobile Device Viewport */}
-        <section className={cn("flex flex-col items-center justify-start bg-[#f9f8f5] lg:py-6", reviewMode && "lg:border-r lg:border-[#e5e2da]")}>
+        <section className={cn("flex flex-col items-center justify-start bg-[#f9f8f5] lg:py-6", desktopTraceOpen && "lg:border-r lg:border-[#e5e2da]")}>
           {loading || !workDoc ? (
             <div className="flex h-[calc(100dvh-52px)] w-full items-center justify-center bg-[#121316] text-xs text-[#8c8a84] lg:h-[720px] lg:w-[375px] lg:rounded-[28px]">
               {sessionError ? (
@@ -437,15 +483,17 @@ export function PlayWorkspace({
         </section>
 
         {/* Right Pane: Live State & Context Inspector */}
-        {reviewMode && (
+        {traceOpen && (
           <m.section
-            key={mobileDrawer === "inspector" ? "open" : "docked"}
+            id="play-context-inspector"
             {...inspectorMotion}
+            aria-label="上下文追踪"
             className={cn(
-              "bg-white",
-              mobileDrawer === "inspector"
-                ? "fixed inset-x-0 bottom-0 top-[52px] z-40 overflow-y-auto lg:static"
-                : "hidden lg:block"
+              "min-w-0 bg-white",
+              mobileTraceOpen
+                ? "fixed inset-x-0 bottom-0 top-[52px] z-20 overflow-y-auto lg:static"
+                : "hidden",
+              desktopTraceOpen ? "lg:block" : "lg:hidden"
             )}
           >
             {/* Live Gameplay State */}
@@ -488,36 +536,33 @@ export function PlayWorkspace({
                   本轮上下文与世界书追踪
                 </h2>
                 {turnTraces.length > 0 && (
-                  <div className="flex items-center gap-1">
-                    {turnTraces.map((t, idx) => {
-                      const isSelected =
-                        selectedTraceIdx === -1
-                          ? idx === turnTraces.length - 1
-                          : selectedTraceIdx === idx;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => setSelectedTraceIdx(idx)}
-                          className={cn(
-                            "rounded-md px-2 py-1 font-mono text-[11px] font-medium transition-colors duration-150",
-                            isSelected
-                              ? "bg-[#171614] text-white"
-                              : "bg-[#f2f0eb] text-[#5c5952] hover:text-[#171614]"
-                          )}
-                        >
-                          Turn {idx + 1}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <select
+                    aria-label="选择对话轮次"
+                    value={selectedTraceId}
+                    onChange={(event) => setSelectedTraceId(event.target.value)}
+                    className="max-w-full rounded-md border border-[#e5e2da] bg-white px-2 py-1 text-xs"
+                  >
+                    <option value="">跟随最新轮次</option>
+                    {turnTraces.map((trace, index) => (
+                      <option key={trace.id} value={trace.id}>第 {index + 1} 轮</option>
+                    ))}
+                  </select>
                 )}
               </div>
 
+              {traceError && (
+                <div className="mb-3 flex items-center gap-2 text-xs text-[#9a3412]" role="alert">
+                  <span>无法加载历史追踪。</span>
+                  <button type="button" className="underline" onClick={() => setTraceRetry((count) => count + 1)}>重试加载追踪</button>
+                </div>
+              )}
+              {traceLoading && <p role="status" className="mb-3 text-xs text-[#5c5952]">正在加载历史追踪…</p>}
               {!activeTrace ? (
-                <p className="rounded-md bg-[#f9f8f5] p-4 text-xs leading-relaxed text-[#5c5952]">
-                  在私信中发送一条消息后，这里将展示该轮实际送入模型的 System Prompt、游玩状态快照与每条世界书的命中评估。
-                </p>
+                !traceLoading && !traceError && (
+                  <p className="rounded-md bg-[#f9f8f5] p-4 text-xs leading-relaxed text-[#5c5952]">
+                    在私信中发送一条消息后，这里将展示该轮的系统提示词、游玩状态快照与世界书命中情况。
+                  </p>
+                )
               ) : (
                 <div className="space-y-5">
                   {/* Execution Meta Strip */}
@@ -575,6 +620,20 @@ export function PlayWorkspace({
                       })}
                     </div>
                   </div>
+
+                  {Object.keys(activeTrace.stateSnapshot).length > 0 && (
+                    <div>
+                      <h3 className="mb-2 text-xs font-medium text-[#171614]">当轮状态快照</h3>
+                      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                        {Object.entries(activeTrace.stateSnapshot).map(([key, value]) => (
+                          <div key={key} className="min-w-0">
+                            <dt className="break-all text-[#5c5952]">{workDoc?.stateSchema.find((item) => item.key === key)?.label ?? key}</dt>
+                            <dd className="break-words font-mono">{String(value)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  )}
 
                   {/* Exact Assembled Prompt */}
                   <div>
