@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, Github } from "lucide-react";
 import { ArchitectureFlow } from "./ArchitectureFlow";
+import { DatabaseTableDetails } from "./DatabaseTableDetails";
 import { DataModelDiagram } from "./DataModelDiagram";
 import { ExtensionExample } from "./ExtensionExample";
 import { Recording } from "./Recording";
@@ -47,6 +48,7 @@ export default function SubmissionPage() {
           </div>
           <h3 className={styles.subheading}>核心数据模型与读写边界</h3>
           <DataModelDiagram />
+          <DatabaseTableDetails />
 
           <h3 className={styles.subheading}>两个设计取舍</h3>
           <div className={styles.tradeoffs}>

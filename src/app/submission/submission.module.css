@@ -1115,6 +1115,18 @@ button.flowStop:disabled {
 .disclosure[open] > summary svg { transform: rotate(180deg); }
 .disclosureContent { padding-bottom: 12px; }
 
+.schemaDetails { margin-block: 20px 24px; }
+.schemaDetails h4 { margin-bottom: 8px; font-size: 15px; font-weight: 700; }
+.schemaName { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; min-width: 0; }
+.schemaName code { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.schemaCount { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.schemaColumns { width: 100%; table-layout: fixed; margin-bottom: 10px; font-size: 12px; }
+.schemaColumns :is(th, td) { padding: 7px 6px; text-align: left; overflow-wrap: anywhere; }
+.schemaColumns th:first-child { width: 50%; }
+.schemaColumns thead { background: #eee8df; color: var(--muted); }
+.schemaColumns tbody tr { border-bottom: 1px solid var(--line); }
+.schemaColumns tbody th { font-weight: 500; }
+
 @media (max-width: 960px) {
   .panoramaBottom { grid-template-columns: 1fr; }
 }
