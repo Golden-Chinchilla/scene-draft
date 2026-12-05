@@ -30,12 +30,15 @@ export default async function HomePage() {
     <div className="min-h-screen bg-[#f9f8f5] text-[#171614]">
       {/* Top Navigation */}
       <header className="border-b border-[#e5e2da] bg-white">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4 sm:px-6">
           <span className="text-sm font-semibold tracking-[-0.02em] text-[#171614]">
             SceneDraft
           </span>
 
-          <div className="flex items-center gap-3 sm:gap-5">
+          <div className="flex items-center gap-2 sm:gap-5">
+            <Link href="/mechanisms" className="rounded-sm text-xs font-medium text-[#5c5952] hover:text-[#c2410c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#c2410c]">
+              核心机制
+            </Link>
             <Link href="/submission" className="rounded-sm text-xs font-medium text-[#5c5952] hover:text-[#c2410c] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#c2410c]">
               项目交付
             </Link>
